@@ -1,0 +1,149 @@
+{
+  "status": "PASS",
+  "selected": 64,
+  "cases": {
+    "regular": {
+      "parents": 32,
+      "reference": {
+        "seconds": 0.5751745500019751,
+        "peak_bytes": 5823705088
+      },
+      "32": {
+        "seconds": 0.23153314995579422,
+        "peak_bytes": 6511032320,
+        "gradient_relative_l2": 0.0011863830732181668,
+        "speedup": 2.48419956326682
+      },
+      "64": {
+        "seconds": 0.1842063499498181,
+        "peak_bytes": 7684614144,
+        "gradient_relative_l2": 0.0016595297493040562,
+        "speedup": 3.122446919765065
+      }
+    },
+    "tail": {
+      "parents": 16,
+      "reference": {
+        "seconds": 0.287845799990464,
+        "peak_bytes": 5819001344
+      },
+      "32": {
+        "seconds": 0.12334565003402531,
+        "peak_bytes": 6513982976,
+        "gradient_relative_l2": 0.0013594679767265916,
+        "speedup": 2.3336518143206573
+      },
+      "64": {
+        "seconds": 0.08843414997681975,
+        "peak_bytes": 7508527616,
+        "gradient_relative_l2": 0.0017513481434434652,
+        "speedup": 3.254916794766657
+      }
+    },
+    "large": {
+      "parents": 1,
+      "reference": {
+        "seconds": 0.01616290002129972,
+        "peak_bytes": 5856172544
+      },
+      "32": {
+        "seconds": 0.012557199981529266,
+        "peak_bytes": 5855764992,
+        "gradient_relative_l2": 0.0009419667767360806,
+        "speedup": 1.2871420416234653
+      },
+      "64": {
+        "seconds": 0.014495850016828626,
+        "peak_bytes": 5855764992,
+        "gradient_relative_l2": 0.0009419667767360806,
+        "speedup": 1.115001880023301
+      }
+    }
+  },
+  "hidden_value_and_gradient_isolation": [
+    {
+      "parent": "obs_4c3b7741f9d3d5317b1bf54d",
+      "source": "Core S2",
+      "kept": 588,
+      "hidden": 196,
+      "shapes": {
+        "spectral1": [
+          588,
+          10,
+          64
+        ],
+        "spatial1": [
+          10,
+          588,
+          384
+        ],
+        "spectral2": [
+          588,
+          10,
+          384
+        ],
+        "spatial2": [
+          10,
+          588,
+          384
+        ]
+      }
+    },
+    {
+      "parent": "l8_val_v3_3f967ead9bc9",
+      "source": "Core L8",
+      "kept": 588,
+      "hidden": 196,
+      "shapes": {
+        "spectral1": [
+          588,
+          7,
+          64
+        ],
+        "spatial1": [
+          7,
+          588,
+          384
+        ],
+        "spectral2": [
+          588,
+          7,
+          384
+        ],
+        "spatial2": [
+          7,
+          588,
+          384
+        ]
+      }
+    },
+    {
+      "parent": "FLAIR-HUB S2:UN-S1-3_3-1/48",
+      "source": "FLAIR-HUB S2",
+      "kept": 567,
+      "hidden": 189,
+      "shapes": {
+        "spectral1": [
+          567,
+          10,
+          64
+        ],
+        "spatial1": [
+          10,
+          567,
+          384
+        ],
+        "spectral2": [
+          567,
+          10,
+          384
+        ],
+        "spatial2": [
+          10,
+          567,
+          384
+        ]
+      }
+    }
+  ]
+}
