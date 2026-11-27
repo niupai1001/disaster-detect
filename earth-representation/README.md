@@ -1,5 +1,8 @@
 # Cross Satellite Representation
 
+[PD-HERE · QA40 结果：六组子集排名、全量进度、曲线与多卫星重建图](reports/pd_here_s60/qa40_20261126/README.md)
+
+
 跨卫星地表表征子项目：共享光谱输入、自监督表征、原生网格编码与目标条件预测。
 
 ## PD-HERE V1

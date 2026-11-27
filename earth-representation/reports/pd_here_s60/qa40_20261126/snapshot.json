@@ -1,0 +1,208 @@
+{
+  "captured_at": "2026-11-26T22:25-05:00",
+  "formal_baseline": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6-band-axis",
+  "runs": {
+    "single": {
+      "model": "单尺度保留波段轴",
+      "state": "COMPLETED",
+      "epoch": 80,
+      "budget": 80,
+      "best_epoch": 79,
+      "best_val_A": 0.0003621921641752124,
+      "last_val_A": 0.0003636374312918633,
+      "last_train_A": 0.0005011139437556267,
+      "updates": 8800,
+      "epoch_seconds_sum": 2162.120336199878
+    },
+    "three": {
+      "model": "三尺度冻结全图空间层",
+      "state": "COMPLETED",
+      "epoch": 80,
+      "budget": 80,
+      "best_epoch": 77,
+      "best_val_A": 0.0003770384064409882,
+      "last_val_A": 0.0004487104306463152,
+      "last_train_A": 0.0004959923680871725,
+      "updates": 8800,
+      "epoch_seconds_sum": 2870.5097374999896
+    },
+    "four": {
+      "model": "四尺度冻结全图空间层",
+      "state": "COMPLETED",
+      "epoch": 80,
+      "budget": 80,
+      "best_epoch": 78,
+      "best_val_A": 0.00037525020889006555,
+      "last_val_A": 0.0004093202587682754,
+      "last_train_A": 0.0005243291379883885,
+      "updates": 8800,
+      "epoch_seconds_sum": 5554.574986600201
+    },
+    "swin_one": {
+      "model": "Swin-L 冻结 1/1/1/1",
+      "state": "COMPLETED",
+      "epoch": 80,
+      "budget": 80,
+      "best_epoch": 79,
+      "best_val_A": 0.0003227519919164479,
+      "last_val_A": 0.0003353157371748239,
+      "last_train_A": 0.00046123165520839393,
+      "updates": 8800,
+      "epoch_seconds_sum": 4559.038127499982
+    },
+    "swin_full": {
+      "model": "Swin-L 冻结 2/2/18/2",
+      "state": "COMPLETED",
+      "epoch": 80,
+      "budget": 80,
+      "best_epoch": 77,
+      "best_val_A": 0.0003191400319337845,
+      "last_val_A": 0.00032235129037871957,
+      "last_train_A": 0.00043824262684211135,
+      "updates": 8800,
+      "epoch_seconds_sum": 8270.596959100221
+    },
+    "merged": {
+      "model": "单尺度合并波段",
+      "state": "COMPLETED",
+      "epoch": 80,
+      "budget": 80,
+      "best_epoch": 79,
+      "best_val_A": 0.00041201943531632423,
+      "last_val_A": 0.0005885435384698212,
+      "last_train_A": 0.0005255661671981215,
+      "updates": 8800,
+      "epoch_seconds_sum": 2718.9758158998447
+    },
+    "vit_full": {
+      "model": "标准 ViT-S/8",
+      "state": "RUNNING",
+      "epoch": 148,
+      "budget": 300,
+      "best_epoch": 146,
+      "best_val_A": 0.00014998484402894974,
+      "last_val_A": 0.0001787557266652584,
+      "last_train_A": 0.00017263507470488548,
+      "updates": 138824,
+      "epoch_seconds_sum": 35966.06854280003
+    },
+    "winner_full": {
+      "model": "完整版 Swin-L",
+      "state": "PAUSED",
+      "epoch": 0,
+      "budget": 300
+    },
+    "random_four": {
+      "model": "随机四尺度，全图自注意力",
+      "state": "RUNNING",
+      "epoch": 17,
+      "budget": 80,
+      "best_epoch": 17,
+      "best_val_A": 0.000399702723370865,
+      "last_val_A": 0.000399702723370865,
+      "last_train_A": 0.000544843846000731,
+      "updates": 1870,
+      "epoch_seconds_sum": 1374.4833561998676
+    },
+    "patch16": {
+      "model": "16×16 Patch，单尺度保留波段轴",
+      "state": "QUEUED",
+      "epoch": 0,
+      "budget": 80
+    }
+  },
+  "provenance": {
+    "single": {
+      "run": "training-runs/pd_here/band_axis_six_subset3500_ep80_seed17_qa40/token_A",
+      "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6-band-axis",
+      "members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+      "physics_catalog_sha256": "7d9fc75dfb9f20ace5a637499ef0cf713e3d3f087fc15fa93610c0cf096ffc45",
+      "initial_model_sha256": "305ebeee3618ed0dc933939d6f5751e5573f6a62aed9e010aa50412450e0ddcc",
+      "parameters": 10282656,
+      "trainable_parameters": 6732192,
+      "token_targets_sha256": "52a2f3c9272ea1d8d07f472c78b514a70809c28a87adf531f666914801014791"
+    },
+    "three": {
+      "run": "training-runs/pd_here/band_axis_three_frozen_six_subset3500_ep80_seed17_qa40/token_A",
+      "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6-band-axis-descdown-b768-frozen-g1536",
+      "members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+      "physics_catalog_sha256": "7d9fc75dfb9f20ace5a637499ef0cf713e3d3f087fc15fa93610c0cf096ffc45",
+      "initial_model_sha256": "f68d0c0c2118ad784064231a902b975169648e5c7ffacaa89e01daa7e6ab7300",
+      "parameters": 95144224,
+      "trainable_parameters": 57942944,
+      "token_targets_sha256": "52a2f3c9272ea1d8d07f472c78b514a70809c28a87adf531f666914801014791"
+    },
+    "four": {
+      "run": "training-runs/pd_here/band_axis_four_frozen_six_subset3500_ep80_seed17_qa40/token_A",
+      "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6-band-axis-descdown-b768-frozen-g1536-patch4-four",
+      "members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+      "physics_catalog_sha256": "7d9fc75dfb9f20ace5a637499ef0cf713e3d3f087fc15fa93610c0cf096ffc45",
+      "initial_model_sha256": "7878cb866ad0253e783ea1b69d559dc52b32e69e1d9ea3a91de4d7aaf682bdf9",
+      "parameters": 96598816,
+      "trainable_parameters": 57622304,
+      "token_targets_sha256": "52a2f3c9272ea1d8d07f472c78b514a70809c28a87adf531f666914801014791"
+    },
+    "swin_one": {
+      "run": "training-runs/pd_here/band_axis_swinl_one_six_subset3500_ep80_seed17_qa40/token_A",
+      "model_id": "pd-here-swinl-band-axis-one",
+      "members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+      "physics_catalog_sha256": "7d9fc75dfb9f20ace5a637499ef0cf713e3d3f087fc15fa93610c0cf096ffc45",
+      "initial_model_sha256": "ee911ec4dfc7c56356e3bafe65aeb28c6a31ac080710fe666cf5b65056a69e7c",
+      "parameters": 87850826,
+      "trainable_parameters": 43992992,
+      "token_targets_sha256": "52a2f3c9272ea1d8d07f472c78b514a70809c28a87adf531f666914801014791"
+    },
+    "swin_full": {
+      "run": "training-runs/pd_here/band_axis_swinl_full_six_subset3500_ep80_seed17_qa40/token_A",
+      "model_id": "pd-here-swinl-band-axis-full",
+      "members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+      "physics_catalog_sha256": "7d9fc75dfb9f20ace5a637499ef0cf713e3d3f087fc15fa93610c0cf096ffc45",
+      "initial_model_sha256": "d653e672df776345edc165162d123046599b2d83510d62faebf3973768aea002",
+      "parameters": 238975604,
+      "trainable_parameters": 43992992,
+      "token_targets_sha256": "52a2f3c9272ea1d8d07f472c78b514a70809c28a87adf531f666914801014791"
+    },
+    "merged": {
+      "run": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep80_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40/token_A",
+      "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6",
+      "members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+      "physics_catalog_sha256": "7d9fc75dfb9f20ace5a637499ef0cf713e3d3f087fc15fa93610c0cf096ffc45",
+      "initial_model_sha256": "156dad0a8a9ad4ec7e992440606126e7d9d6b5b2fe0eadbd67f63933c44f717a",
+      "parameters": 10378208,
+      "trainable_parameters": 6827744,
+      "token_targets_sha256": "52a2f3c9272ea1d8d07f472c78b514a70809c28a87adf531f666914801014791"
+    },
+    "vit_full": {
+      "run": "training-runs/pd_here/patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17_qa40/token_A",
+      "model_id": "patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17_qa40",
+      "members_sha256": "830c3e7e06aeb89b463c3f23dd500e0a7365f560d392d137914ae22abff8ac58",
+      "physics_catalog_sha256": "7d9fc75dfb9f20ace5a637499ef0cf713e3d3f087fc15fa93610c0cf096ffc45",
+      "initial_model_sha256": "3d940a7efd9023de825bedae695d05a832f8eccfdb64317de113e53ba02b43c8",
+      "parameters": 29579904,
+      "token_targets_sha256": "70f69e64c7806ebb2ed0d2f926b53fe9faae972a27413c106ab02a0a5990c95e"
+    },
+    "winner_full": {
+      "run": "training-runs/pd_here/band_axis_swinl_full_six_full30000_ep300_seed17_qa40/token_A",
+      "model_id": "pd-here-swinl-band-axis-full",
+      "members_sha256": "830c3e7e06aeb89b463c3f23dd500e0a7365f560d392d137914ae22abff8ac58",
+      "physics_catalog_sha256": "7d9fc75dfb9f20ace5a637499ef0cf713e3d3f087fc15fa93610c0cf096ffc45",
+      "initial_model_sha256": "d653e672df776345edc165162d123046599b2d83510d62faebf3973768aea002",
+      "parameters": 238975604,
+      "trainable_parameters": 43992992,
+      "token_targets_sha256": "70f69e64c7806ebb2ed0d2f926b53fe9faae972a27413c106ab02a0a5990c95e"
+    },
+    "random_four": {
+      "run": "training-runs/pd_here/band_axis_four_random_six_subset3500_ep80_seed17_qa40/token_A",
+      "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6-band-axis-descdown-b768-random-g1536-patch4-four",
+      "members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+      "physics_catalog_sha256": "7d9fc75dfb9f20ace5a637499ef0cf713e3d3f087fc15fa93610c0cf096ffc45",
+      "initial_model_sha256": "6372c0fe35dcc2fa088df63fa7e4043685af94bf88508a30d43b4d9b9a444970",
+      "parameters": 96598816,
+      "trainable_parameters": 96598816,
+      "token_targets_sha256": "52a2f3c9272ea1d8d07f472c78b514a70809c28a87adf531f666914801014791"
+    },
+    "patch16": {
+      "run": "training-runs/pd_here/band_axis_patch16_width256_six_subset3500_ep80_seed17_qa40/token_A"
+    }
+  }
+}

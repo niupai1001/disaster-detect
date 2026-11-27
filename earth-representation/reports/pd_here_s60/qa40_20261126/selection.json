@@ -1,0 +1,61 @@
+{
+  "winner": "swin_full",
+  "ranking": [
+    "swin_full",
+    "swin_one",
+    "single",
+    "four",
+    "three",
+    "merged"
+  ],
+  "scores": {
+    "single": {
+      "best_val": 0.0003621921641752124,
+      "best_epoch": 79,
+      "last_val": 0.0003636374312918633
+    },
+    "three": {
+      "best_val": 0.0003770384064409882,
+      "best_epoch": 77,
+      "last_val": 0.0004487104306463152
+    },
+    "four": {
+      "best_val": 0.00037525020889006555,
+      "best_epoch": 78,
+      "last_val": 0.0004093202587682754
+    },
+    "swin_one": {
+      "best_val": 0.0003227519919164479,
+      "best_epoch": 79,
+      "last_val": 0.0003353157371748239
+    },
+    "swin_full": {
+      "best_val": 0.0003191400319337845,
+      "best_epoch": 77,
+      "last_val": 0.00032235129037871957
+    },
+    "merged": {
+      "best_val": 0.00041201943531632423,
+      "best_epoch": 79,
+      "last_val": 0.0005885435384698212
+    }
+  },
+  "full_run": "training-runs/pd_here/band_axis_swinl_full_six_full30000_ep300_seed17_qa40/token_A",
+  "command": [
+    "scripts/train_pd_here_token_mae.py",
+    "2",
+    "auto",
+    "--multisat-full300",
+    "--s2-spatial",
+    "--v4-descriptor",
+    "--gain-mode",
+    "band192-hidden256",
+    "--descriptor-trial",
+    "frozen-dinov2",
+    "--sum-six",
+    "--native-qa40",
+    "--band-axis",
+    "--swin-depth",
+    "full"
+  ]
+}
