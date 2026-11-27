@@ -1,177 +1,172 @@
-# 跨卫星表征的数据资源与输入说明
+# 数据来源、准入与评价支持
 
-## 有哪些数据，从哪里来
+## 原生 QA 40% 版本
 
-本项目按传感器、产品和用途组织数据。同一资产可供多个方案使用；实验记录所选成员与处理配置。
+在任何重采样和遮盖前，每个输入波段分别检验 `5 × 原生 QA 有效像元数 ≥ 2 × 原生窗口像元数`。任一波段低于门槛即替换整景。全量按旧版各来源、传感器和 TRAIN／VAL 原名额补齐，子集从同划分全量内按原配额选取。优先保留原合格成员和已有同源库存，缺额另行采集。Aqua 的七个波段均参与检验。按原生 QA 搜寻可用窗口会改变云量及有效观测分布，跨版本评价应列出共同验证成员。
 
-| 数据资源 | 来源与产品 | 当前存放或入口 | 数量及主要内容 |
-|---|---|---|---|
-| Sentinel-2灾害区域影像 | Sen12Landslides本地归档 | ../landslide-seg/data/raw/sen12 | 原资源登记13628个图块文件，每块15次十波段观测，附SCL、标注与地形信息 |
-| Sentinel-2额外观测 | 官方L2A产品，Earth Search／COG窗口读取 | 集成入口中的s2及data下原始缓存 | 可见、近红外、短波红外；完整来源与scale/offset逐资产记录 |
-| Landsat 8/9 | Landsat Collection 2 L2与已整理缓存 | data/optical/landsat/native及集成入口 | 原资源登记2892份原生窗口；另有6309份共同网格缓存，二者可能重叠，不相加 |
-| HLS | NASA Harmonized Landsat Sentinel-2 | data/optical/hls、data/optical/counterparts | S30/L30共同网格产品，作为跨源协调参照 |
-| EnMAP | 本地高光谱L2A场景与窗口 | data/optical/enmap/reference_scene、data/optical/enmap/paired_windows | 已核验2景原生影像及1689份旧派生窗口；其中47个可追溯窗口已重建为原生30m观测并准入原生光学训练池，来自1个场景 |
-| SAR与高分辨率影像 | 同地点四源包，原产品来源逐资产保留 | 集成入口中的s1与hr | SAR为VV/VH线性gamma0；HR为四通道摄影DN，均不冒充光学反射率 |
-| 地表与灾害标签 | Sen12Landslides人工滑坡标注、ESA WorldCover地图 | 滑坡工程及对应评价清单 | 只在相应下游监督/评价中使用；地图一致性不等同独立人工真值 |
-| 传感器资料 | 传感器SRF及物理属性目录 | data/physics | 波长、原生GSD、SRF/PSF资料及其来源；缺失项不伪装为实测响应 |
+已替换全量 4,139 TRAIN／105 VAL、嵌套子集 499 TRAIN／52 VAL。全量 30,000／811 与子集 3,500／408 均已验收。与各自上一版直接配对的验证成员分别为 706 景、356 景，沿用相同 A 遮盖及评分像元。旧 273／272 景共同面板分别保留 264／263 景。新实验在多卫星训练入口加 `--native-qa40`。全量验收（本地 `../outputs/pd_here_s60/full30000_native_seed17_qa40/DATA_READY.json`） · 子集验收（本地 `../outputs/pd_here_s60/subset3500_multisat_seed17_qa40/DATA_READY.json`） · 全量替换明细（本地 `../outputs/pd_here_s60/full30000_native_seed17_qa40/replacements.json`）
 
-来源追溯入口：[资源目录](../data/datasets.json)、[物理属性](../data/physics/sensor_physics.json)、[集成入口清单](../../landslide-seg/outputs/use_data_integration/active_release/manifest.jsonl)。目录中的文件数不等于独立地点数，派生窗口也不等于新增卫星采集。
+### 8×8 与 16×16 的共同评分支持
 
-## 当前集成入口包含多少观测
+8×8 单尺度参照和随机四尺度沿用 QA40 子集冻结的 408 景、原 8×8 遮盖和六项波段物理资料。在 56×56 的四尺度入口，先隐藏同一 8×8 目标中的四个 4×4 子块，然后编码可见观测。16×16 组沿用成员、QA、224×224 网格和 A25%，按 16×16 重新抽取整块。全有效景从 196 个位置中隐藏 49 个，各波段共享这 49 个位置。
 
-下表直接摘自当前入口的release.json；计数单位是观测记录，训练、无标签验证和隔离分开。它描述现有资源，不是模型版本列表。
+配对评价以 16×16 组的隐藏区域为准，把每个隐藏位置映射至 8×8 对照中对应的四个子块，两组均按隐藏 16×16 块内 QA 有效像元求 MSE，再按块、按父景等权汇总。各自训练曲线保留原遮盖定义。408 景遮盖已逐景从 8×8 QA 网格独立核对。16×16 逐景遮盖（本地 `../training-runs/pd_here/global_random_and_patch16_qa40_subset80_seed17/patch16_validation_targets.json`） · 共同支持复评入口（本地 `../scripts/report_pd_here_six_native_trials.py`）
 
-| 类型 | 训练观测 | 无标签验证观测 | 隔离观测 |
-|---|---:|---:|---:|
-| Sentinel-2光学 | 10808 | 577 | 321 |
-| Landsat光学 | 1897 | 91 | 0 |
-| Sentinel-1 SAR | 275 | 13 | 0 |
-| 高分辨率影像 | 275 | 13 | 0 |
+## 逐波段 QA 门槛引入前的子集 3,500 TRAIN／408 VAL
 
-严格配对另计：训练460对，验证13对。配对数不能与观测数相加。动态入口数量以[入口统计](../../landslide-seg/outputs/use_data_integration/active_release/release.json)为准；正式运行保存自己冻结的成员清单，避免后台补充改变比较对象。
+以已验收的 30,000 个训练父景为母集，按实际卫星用最大余数法分配 3,500 个名额。平台未注明的 S2 与 SPOT 6/7 各自成组。每组优先保留已抽到的父景，按产品占比分配余下名额。此前 3,000 个训练父景保留 2,999 个。全量中能确认是 SPOT 6 的只有 4 景，对应 0.47 个子集名额，本次取整为 0；SPOT 7 有 1 景，平台未区分的 SPOT 6/7 有 21 景。验证沿用同一 408 景和固定遮盖，其中包含全部共同 272 景。各卫星全量与子集配额（本地 `../outputs/pd_here_s60/subset3500_multisat_seed17/dataset.json`） · 冻结成员（本地 `../outputs/pd_here_s60/subset3500_multisat_seed17/members.json`） · 固定遮盖（本地 `../outputs/pd_here_s60/subset3500_multisat_seed17/token_targets.json`）
 
-![集成数据的组成](assets/data/observation_counts.png)
+## 多卫星扩充前的 3,000 TRAIN／408 VAL 原生足迹试排
 
-图中按传感器分别显示训练、验证与隔离观测；各柱使用相同的观测记录单位，HR和SAR没有混算成光学样本。
+从取消尺寸过滤前的 2,000 个 TRAIN 和共同 272 个 VAL 出发，按产品与产品内卫星构成分别放大 1.5 倍，seed17。整数配额按最大余数分配，优先保留同来源旧成员。TRAIN 中保留尺寸过滤版 1,977 景，其余 23 个 Core S2 名额随原来源配比恢复而调整。FLAIR-HUB S2 为 656 TRAIN／201 VAL。408 景的前 272 景复用历史成员、QA、尺度和固定遮盖，新增 136 景来自原发布验证角色。TRAIN、VAL 和封存 TEST 成员按发布角色隔离。
 
-## 正式原生光学训练采用的冻结子集
+本版从已发布光学数据读取原生父景，取消 30×30 尺寸、训练窗重切、子集阶段的 SpaceNet 最低覆盖比和 A/B1 同时合格的筛选。保留逐像元 QA 及实际任务有效目标。所有 3,408 景均在 A 入口读取并核验，原 272 景的固定掩码与参与评分的像元数逐景一致。物理目录仍为补充版。FLAIR-HUB S2 自本版起衡量同产品留出验证表现。成员（本地 `../outputs/pd_here_s60/subset3000_native_seed17/members.json`） · 408 景掩码（本地 `../outputs/pd_here_s60/subset3000_native_seed17/token_targets.json`）
 
-上表是更广的资源集成登记口径；本段已完成训练使用另一份原生光学冻结清单，来源、质量门槛与处理缓存不同，数量不相加，也不由上表直接推算。以下按资源列出实际成员：
+历史全量 A25% 整 Token 的三组 300 轮实验均使用既有 224 网格全量发布，10,099 TRAIN／273 VAL。每父景按相同 seed、曝光轮次和有效空间位置采样；273 景包含子集全部 272 景。训练父景沿用 30×30 尺寸过滤、QA 与重切规则。传感器和产品域的两侧计数随清单冻结。成员和覆盖（本地 `../outputs/pd_here_s60/input224_full_recut_seed17/members.json`）
 
-| 资源 | TRAIN观测 | VAL观测 | 输入通道记录 |
-|---|---:|---:|---|
-| Sentinel-2 | 5349 | 335 | TRAIN：四波段4755、十波段594；VAL：四波段237、十波段98 |
-| Landsat 8/9 | 2046 | 48 | TRAIN：L8六波段1351、七波段171，L9六波段524；VAL：L8七波段48 |
-| EnMAP | 47 | 0 | 每窗口224个波段位置，其中219个有有效观测；来自1个原始场景 |
-| 合计 | 7442 | 383 | 观测数，不等于独立地点或卫星整景数 |
+## 全量扩充至 30,000 TRAIN／811 VAL
 
-角色、成员、QA、定标和TRAIN-only统计在首段10轮中保持冻结。L=128m与内部8×8布局属于模型配置，不改变本表的原生像元和分辨率，也不产生额外真值。SAR、HR及HLS未作为本段新增训练观测；配对资源数量不计入这个单观测训练池。
+扩容优先加入新的光学卫星与产品。全量保留旧 273 个验证父景，新子集保留旧 272 个共同验证父景。两个规模均取消尺寸下限与重切要求，逐波段 QA、定标、采集身份、地理隔离和实际 A 遮盖支持随成员核验。EnMAP 保留作未见产品测试。30,000 指训练父景数，验证另计。
 
-实际成员、统计与物理目录身份见[正式运行身份](../outputs/encoder_v3/shared_mae/release_L128_v4/formal_run/identity.json)；[全成员几何与通道计数](../outputs/encoder_v3/shared_mae/scales_global_v2/census.json)可核对上述数量。[可视化图集](../outputs/encoder_v3/shared_mae/reconstruction_best_v2/index.html)是从原生数组生成的预测展示，光谱图中的EnMAP为TRAIN示例，不是新增验证成员。
+四个新增平台各占 1,500 个全量训练名额；验证中 Landsat 5、7 各 41 景，Terra、Aqua 各 40 景。四个平台在 3,000 景试排子集中各占 150 TRAIN／20 VAL，在正式 3,500 景子集中各占 175 TRAIN／20 VAL。原产品在其余名额按取消尺寸过滤前的来源与平台比例分配。FLAIR-HUB S2 占全量 5,377 TRAIN／318 VAL、3,000 景试排子集 525 TRAIN／162 VAL。全量各产品配额（本地 `../outputs/pd_here_s60/full30000_native_seed17/dataset.json`） · 子集各产品配额（本地 `../outputs/pd_here_s60/subset3000_multisat_seed17/dataset.json`）
 
-## 波段、单位和空间配置
+全量保留旧训练 9,997／10,099 景。另 102 景触及下游留出区域的地理缓冲区，按原产品配额替换。逐景 A 读取另发现 39 个训练候选的有效空间位置少于两个，已由 39 个同产品候选补足；该检查在 QA 和 224 网格投影后执行。历史 273 个验证父景全部保留。地理冲突明细（本地 `../outputs/pd_here_s60/full30000_native_seed17/historical_train_exclusions.json`） · A 任务有效位置不足的候选（本地 `../outputs/pd_here_s60/full30000_native_seed17/invalid_a.json`）
 
-| 输入 | 原生采样及通道 | 数值与质量配置 |
-|---|---|---|
-| S2 L2A | 主光学波段原生10/20米；完整产品部分波段60米 | 使用产品scale/offset，结合SCL和有效掩膜；已有缓存若是物理反射率，不再重复定标 |
-| Landsat L2 | 可见、近红外与短波红外原生30米 | 按产品元数据定标，QA_PIXEL与QA_RADSAT检查云和饱和；ST_B10温度不能当反射率 |
-| HLS | 共同30米产品网格 | 已包含产品协调处理，仍保留Fmask、日期与产品身份 |
-| EnMAP | 高光谱产品网格与逐波段身份 | 有效波段、单位及坏波段依据本地产品元数据，不按通道索引猜测 |
-| SAR／HR | 保留原始几何、极化或摄影通道身份 | 各自定义单位与质量规则，不套用S2归一化 |
+| 产品 | 影像、描述器和质量 |
+| --- | --- |
+| USGS Landsat 5 TM、Landsat 7 ETM+ Collection 2 L2 SR | 6 个 30 m 反射率波段，按产品元数据的尺度和偏置转为反射率，两星分别读取 USGS 的逐波段实测 SRF，并据此计算中心及半高全宽。逐波段检查饱和，移除填充、云、阴影、雪及缺行像元。平台选择参考 SSL4EO-L，自 USGS 产品独立采样。[论文](https://arxiv.org/abs/2306.09424) · [USGS QA](https://www.usgs.gov/landsat-missions/landsat-collection-2-quality-assessment-bands) |
+| Terra MOD09A1.061、Aqua MYD09A1.061 | 7 波段八日合成反射率，分别登记平台和合成时段。按 QA 状态与逐波段质量位取有效像元。波段 1、2 的仪器采样为 250 m，波段 3–7 为 500 m，另存合成产品实际仿射与网格。从 NASA 的 Terra、Aqua 各自逐探测器响应计算波段平均 SRF、响应加权中心及半高全宽。Terra 另有发射前 Nyquist 频率处的沿扫与跨扫 MTF。[NASA 产品](https://modarch.gsfc.nasa.gov/data/dataprod/mod09.php) · [波段与质量位](https://developers.google.com/earth-engine/datasets/catalog/MODIS_061_MOD09A1) |
 
-![波段与原生采样距离](assets/data/bands_and_gsd.png)
+### 多卫星六项物理信息
 
-此图展示主要光学反射率通道及其原生采样距离。它是输入配置示意，不是SRF曲线；插值到更细网格不会增加真实细节。
+六项按实际读取的场景波段统计。同一仪器在多景中的同一波段分别计数。中心波长取 SRF 的响应加权中心，带宽取半高全宽；技术资料推导出的值计作估计。BigEarthNet-L 按发布论文绑定到 Landsat 8 OLI。FLAIR-HUB S2、平台未指明的 S2 配准通道用 S2A/B 等权系列参考。VENµS 回归匹配到 MSI 的通道保留目标中心和带宽估计；有效 SRF 取决于原回归过程。Landsat 5 空间响应来自 TM 发射前资料，PSF 宽度为高斯近似。Terra 的 MTF 为仪器 Nyquist 处两轴测量。92 条响应与来源（本地 `../data/physics/multisat_v1/catalog.json`） · [USGS 光谱资料](https://landsat.usgs.gov/spectral-characteristics-viewer) · [NASA MODIS 标定](https://mcst.gsfc.nasa.gov/calibration/parameters)
 
-## 共享描述器的物理元数据输入
+| 场景波段 | 波段数 | 中心波长 | 带宽 | SRF | 原生 GSD | PSF | MTF | 六项齐全 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 全量 TRAIN | 252,494 | 252,494 | 252,494 | 250,828 | 252,494 | 212,541 | 223,041 | 212,541 |
+| 全量 VAL | 6,817 | 6,817 | 6,817 | 6,782 | 6,817 | 5,748 | 6,028 | 5,748 |
+| 子集 TRAIN | 29,460 | 29,460 | 29,460 | 29,264 | 29,460 | 24,805 | 26,030 | 24,805 |
+| 子集 VAL | 3,438 | 3,438 | 3,438 | 3,424 | 3,438 | 2,924 | 3,064 | 2,924 |
 
-当前共享MAE训练使用7442个TRAIN、383个VAL，沿用既有角色、原生像元、QA、定标与TRAIN统计。元数据解析已覆盖50199条通道记录，无缺失关键物理身份；这不是对新架构训练有效性的验收。
+所有波段六项齐全的父景占全量 23,994／30,000 TRAIN、649／811 VAL，子集为 2,800／3,500 TRAIN、330／408 VAL。训练中 150,801 个场景波段的 SRF 标为 observed，100,027 个标为 estimated；全部 PSF 均标为 estimated。训练及验证缺 SRF 的分别为 1,666 与 35 个场景波段。各字段逐卫星的来源状态可独立复核。分项覆盖（本地 `../outputs/pd_here_s60/full30000_native_seed17/descriptor_coverage.json`）
 
-光学需要GSD与波长，FWHM可缺失且有独立缺失标志。优先使用显式产品channel_metadata；EnMAP必须使用本产品XML目录及其哈希，不从其他场景全局表借用；S2和Landsat可由波段身份查询data/physics/sensor_physics.json。图像不必自带波长，但必须有可追溯的外部物理身份，不用整数波段序号冒充波长。
+候选槽位有两项在全量 259,311 个场景波段上都可取得。第一项是产品网格的横纵间距，单位为米，可直接输入权重生成器；现有模型已在生成 Patch 权重之后，把这两个数用作 Token 的附加波段条件。第二项是辐射量及处理类型，用跨卫星共用的类别区分存储 DN、地表反射率、经 BRDF 校正或跨传感器回归的反射率等。两项均来自几何或产品元数据。另收录 Terra、Aqua 共 14 个波段的 NASA C7 波段太阳辐照度作为候选参考；本轮 C6.1 反射率模型使用原六项。
 
-SAR接口使用物理量、频率、极化及可用入射角；高分辨率光学仍需明确波段物理身份。当前S1与高分影像尚未纳入本轮新训练池，不把接口单元测试视为数据准入。
+## 当前基线的数据范围
 
-## 真实观测示例
+既有基线结果使用冻结的 2,000 景 TRAIN、272 景 VAL，seed17。30×30 下限按训练父景的最细产品网格判定，验证保留小图。原生 QA 有效像元按足迹对齐到 224 网格，在有效空间 Token 上共同遮盖各波段，只评价遮盖 Patch 中 QA 有效的波段像元。[成员](../reports/pd_here_s60/token_mae25/patch8_tokenMAE25_Aonly_spectral1_subset50_seed17/token_A/members.json) · [验证遮盖索引](../reports/pd_here_s60/token_mae25/patch8_tokenMAE25_Aonly_comparison_seed17/token_targets.json)
 
-![同地点S2与Landsat示例](assets/data/paired_rgb.png)
+冻结读出逐景核对登记的隐藏索引和有效像元数。共享层含任何与可见 Token 有交叠的原生足迹，独立层的交叠面积为零。独立近区还要求同波段 5×5 窗内有可见 QA 像元。两端均落在同一评价层的水平、垂直相邻目标用于梯度相关。块内中心化 MSE 先在每个 8×8 块、波段和所选支持内去掉残差均值，再按支持像元平均。分层指标先波段等权、再父景等权；没有可定义梯度相关的项跳过。整体 MSE 沿用隐藏 Patch 和父景等权。逐景分层（本地 `../training-runs/pd_here/patch8_tokenMAE25_frozen_aligned_edge_seed17/regions.csv`）
 
-左右来自同一条已准入配对记录，日期分别写在图上。各自RGB独立做分位拉伸，仅用于观察地表覆盖和成像差异，不能据显示亮度比较定量反射率；同地点也不等于同日期逐像素真值。
+### S2 空间响应补充发布 v1
 
-## 使用和审核约定
+两版使用相同父景、重切、像元、QA 和遮盖。原版全量与补充版全量的独立 A 训练用于衡量增加物理信息的影响。原版的冻结空间层 × 频率目标四组沿用原版三项已有对照；A＋B1 梯度配权与等权对照共用补充版 A 的第 110 轮起点。各组数据身份见数据集登记（本地 `../configs/pd_here_s60/viewer_datasets.json`）。
 
-每个样本必须能找到产品身份、采集时间、波段身份、单位、scale/offset、网格变换、有效掩膜和角色。原生网格与派生共同网格分别记录，几何参考不能随遮盖改变。不同日期的同地点组合，只有满足质量、共同有效支持和相应任务条件时才用于配对目标。
+新全量 A 与后续 B1 子集从同一份补充目录读取元数据。Core S2 的父景和波段通过冻结索引匹配 S2A、S2B、S2C 各自的 MSI 波段。按官方 L1B 33×33 PSF 的中心和五倍采样率换算为米，保留源矩阵的带符号系数，归一化后沿矩阵两轴计算二阶中心矩，开方得到两个 PSF 宽度。MTF 取同一矩阵两个轴向投影的归一化傅里叶幅值，每轴从零到该波段原生 Nyquist 频率采样九点。方向使用仪器坐标。两项均标记为 estimated，表示仪器级响应。产品处理链和 224 网格重采样还会影响最终像元。原始 ZIP 和哈希随目录保存。目录与源文件（本地 `../data/physics/s2_spatial_v1/catalog.json`） · [Copernicus 仪器定义](https://sentiwiki.copernicus.eu/web/s2-mission)
 
-训练、验证和保留集合按地点与事件隔离；同一地点换日期或传感器不能改变角色。统计只由训练成员拟合。读取新任务时只核对实际清单、统计和处理配置与已有审核是否相符；资产或规则改变时才检查受影响部分。文件存在或能前向，不代表物理来源和标签用途合格。
+Core Sentinel‑2 的 GSD 按源波段读取。B02、B03、B04、B08 为 10 m，B05、B06、B07、B8A、B11、B12 为 20 m。例如验证景 `obs_4c3b7741f9d3d5317b1bf54d` 覆盖 1,280 m × 1,280 m。两组原图分别为 128×128 和 64×64，对齐到 224×224 后公共网格间距约为 5.71 m。描述器仍按波段读 10 m 或 20 m，每个波段的全部 Patch 共用该值。单个输入格的原生像元编号和面积重采样权重未作为 Patch 通道输入。[源波段 GSD](../src/encoder_v4/expansion.py) · 网格对齐（本地 `../src/pd_here_s60/input224_joint.py`）
 
-S2 L1C曾有质量资产被误登记为波段的情况，该资产不能当光学输入。旧缓存目录中保留的候选不等于现有可训练观测；本页只给资源和使用方式，下载进度与单次排障保留在运行记录。
+从实际训练读取路径复核，六项字段都可用的父景和场景波段如下。新增记录来自 Core S2，全量 5,340 TRAIN／40 VAL，子集 1,265 TRAIN／40 VAL。逐景核对（本地 `../training-runs/pd_here/patch8_tokenMAE25_descriptor_coverage_seed17_s2_spatial_v1/parents.csv`） · 分层汇总（本地 `../training-runs/pd_here/patch8_tokenMAE25_descriptor_coverage_seed17_s2_spatial_v1/coverage.csv`）
 
-### EnMAP当前准入结果
+| 集合 | 全部波段完整的父景 | 完整的场景波段 |
+|---|---:|---:|
+| 全量 TRAIN | 7,384 / 10,099 | 67,708 / 86,636 |
+| 全量 VAL | 83 / 273 | 701 / 2,425 |
+| 子集 TRAIN | 1,579 / 2,000 | 14,848 / 17,789 |
+| 子集 VAL | 83 / 272 | 701 / 2,417 |
 
-已补齐官方QA与XML，并根据用户确认，将可追溯原窗口按30m原生网格重建为47个完整观测窗口，不插值到10m；来源为1个原始场景，全部TRAIN，无独立EnMAP VAL。224通道原始顺位保留，B131–B135无有效观测，不产生内容或目标、也不拟造均值/标准差；其余219通道使用窗口TRAIN-only统计。反射率按产品XML的GainOfBand及OffsetOfBand转换。
+### 原发布的描述器六项输入覆盖
 
-逐像元QA与逐波段缺陷掩码均检查；新版本为outputs/encoder_v3/latent_response/training_preparation/enmap_native_windows_v1。旧冻结release及原像元不改。旧1689个重采样窗口没有整体准入，其余缺来源或不完整覆盖的记录仍待修。新训练池共7442个观测。47个窗口不能当作47个独立场景，也没有EnMAP独立验证成绩。
+完整指同一个父景的同一波段同时具有中心波长、带宽、SRF、GSD、PSF、MTF 六项数值（有效摘要或曲线），状态为 observed 或 estimated。全景完整要求该景所有输入波段均完整。计数单位为父景、父景×波段；同一传感器在不同景重复计数。通过训练数据读取路径逐景提取实际输入，各字段边际计数已与对应训练日志交叉核对。
 
-### EnMAP训练输入的实验级暂停
+| 集合 | 全部波段完整的父景 | 完整的场景波段 |
+|---|---:|---:|
+| 当前基线子集 TRAIN | 314 / 2,000（15.70%） | 2,198 / 17,789（12.36%） |
+| 当前基线子集 VAL | 43 / 272（15.81%） | 301 / 2,417（12.45%） |
+| 冻结全量 TRAIN | 2,044 / 10,099（20.24%） | 14,308 / 86,636（16.52%） |
+| 冻结全量 VAL | 43 / 273（15.75%） | 301 / 2,425（12.41%） |
 
-用户授权的原架构随机重训对照在配置exclude_enmap=true时，仅从TRAIN视图移除既有47条EnMAP观测，剩7395条（S2 5349、L8 1522、L9 524）；固定383条VAL不变。本操作不删除或重写EnMAP原始资源、准入记录、统计、缓存或旧训练发布，也不重新估计其余来源的TRAIN统计。原资源总量与原7442成员发布保留历史含义；新训练成员身份和配置另外绑定，不把资源暂停输入误写成数据不存在。
+以上完整记录全部为 Core Landsat 8 OLI，每景 7 个波段；本批中“至少一波段完整”的景数与“全景完整”相同。若要求六项都标记为 observed，则上述四组均为 0。L8 的 SRF 为观测曲线，中心波长、带宽由曲线计算；二维 PSF 和 MTF 由官方线扩散测量重建并标为 estimated。逐景记录（本地 `../training-runs/pd_here/patch8_tokenMAE25_descriptor_coverage_seed17/parents.csv`） · 按产品与卫星统计（本地 `../training-runs/pd_here/patch8_tokenMAE25_descriptor_coverage_seed17/coverage.csv`） · [USGS OLI 空间响应测量](https://www.usgs.gov/landsat-missions/spatial-performance-landsat-8-instruments)
 
+### 可补充的物理信息
 
-### 简洁Decoder训练恢复EnMAP与L9核对
-
-本轮用户要求保留EnMAP：config_v3_h_simple_decoder_v1.json设置exclude_enmap=false，恢复原7442 TRAIN（S2 5349/L8 1522/L9 524/EnMAP 47），383 VAL不变。不更改任何原始像元、QA、产品定标、窗口、成员角色或冻结TRAIN统计；47 EnMAP来自一个原始场景，无独立高光谱VAL。L9的524条与L8的1522条缓存/统计复核未发现重复定标、波段索引或μ/σ错配；L9为SR_B2—B7、30m/128×128。其示例主要问题定位在旧band读出条件，详见RESULTS，不能把少量TRAIN示例视作L9独立泛化成绩。
-
-## PD-HERE V1 历史固定多光谱子集
-
-早期 PD-HERE V1 从本地冻结的 `research_dataset_v2` 派生清单，使用原生地表反射率和 QA。原发布的 VAL 与 TEST 存在 16 个采集场景重合。保留 TEST 全部 300 条，剔除 VAL 中 L8 的 12 条和 L9 的 13 条。派生后 TRAIN／VAL／TEST 为 **1,200／275／300**，VAL 的 S2／L8／L9 计数为 **100／88／87**。
-
-按统一采集键复核后，采集场景、发布地理组、样本 ID 与内容哈希在各角色间无交叉。VAL 与 TEST 的遮盖在运行前固定。历史 Patch Latent 结果使用原 383 条 VAL 面板和原归一化协议。
-
-[发布与原生遮盖身份](../reports/pd_here_v1/members_identity.json) · [历史复算](../reports/pd_here_v1/historical_replay.json)
-
-## PD-HERE 全量光学训练数据 v4
-
-发行标识为 `pd_here_full_optical_v4`。本地发布记录 `release.json` 的 SHA-256 为 `6a7fb668d2a780f49bed27bcde3475c27c193cfc14d3ee7704436736bc7a79cd`。以下数量按独立观测窗口统计。原始产品、辅助资料、重复缓存以及同一观测的补齐和重采样版本均可追溯到原观测。
-
-| 来源 | 全量 TRAIN | 固定 VAL | 固定 TEST | 旧 PD-HERE 实际训练 | 本轮工程实际训练 |
-|---|---:|---:|---:|---:|---:|
-| Sentinel-2 | 5,340 | 100 | 98 | 400 | 0 |
-| Landsat 8 | 2,044 | 88 | 100 | 400 | 16 |
-| Landsat 9 | 524 | 87 | 100 | 400 | 0 |
-| **合计** | **7,908** | **275** | **298** | **1,200** | **16** |
-
-全量发布比旧 PD-HERE 的独立观测增加 6,710 条合格训练观测。旧的每来源 400 条固定子集保留用于历史对照。全量零更新扫描确认所有 TRAIN 均支持 A（空间遮盖重建）和 B1（波段遮盖重建）。工程验收共 24 次优化器更新，含恢复重放。去重后实际训练了 16 条 L8，其中 15 条首次进入 PD-HERE 训练。最终 v4 的正式优化器更新数为 0。EnMAP 在本轮保留，排除于训练、验证、测试和统计。
-
-### 准入、隔离与采样
-
-1. 核对观测的产品、采集、波段范围及顺序、定标、原生几何与逐像元有效支持。模型读取已经定标的物理地表反射率。基础逐波段有效覆盖门槛为 50%。专门采集的留出样本采用 95% 门槛。适用的上游获取合同另有跨波段 80% 联合有效率要求。
-2. 依据原始 QA 重建或核对有效掩码。对使用历史源掩码的成员，复核上游采集合同、源缓存哈希和补齐原件。合并重复观测并保留血缘。逐条记录未使用原因和用途。
-3. 在发布层按采集身份、派生血缘、内容哈希、地理组和原生足迹隔离角色。同采集冲突涉及 16 个 Landsat 场景，移出 25 条 VAL。对照历史训练足迹后移出 2 条 S2 TEST。TRAIN 历史曝光成员及关联观测不迁入留出。
-4. 训练入口校验发布 schema、成员、角色、质量和哈希。按工作网格、波段数和有效目标数分桶，在桶内轮转相关场景并保留尾批。每个完整周期对每条合格观测执行其可用任务，记录实际曝光、有效目标、拒绝和未曝光成员。超大观测沿原生网格分块，先定整景遮盖，再以核心区域分配目标，边缘提供局部上下文。
-5. 正式运行绑定新的 Run ID、发布及配置哈希和适用预算。批量 32 时一轮包含 257 批、514 个 A/B1 更新位置。工程测得峰值显存 12.22 GiB，完整 VAL 耗时 40.57 秒。按成本桶外推单卡一轮约 89 分钟，优化器和检查点序列化开销未单独计入。
-
-### 扩展数据的用途与接入条件
-
-| 资源 | 用途及当前条件 |
+| 数据 | 当前缺口与可用来源 |
 |---|---|
-| BigEarthNet-S2 和 BigEarthNet-L | 官方划分及清洁名单用于候选筛查。当前缺覆盖重建目标的像元质量证据，BEN-L 还缺与 TIFF 绑定的实际 Landsat 采集身份。 |
-| Sentinel-1 | VV/VH 线性 RTC gamma0，保留后向散射资料。训练接入需 SAR 描述、原生几何和独立后向散射目标与损失。 |
-| GF-2 | 四波段 DN 与 RPC 几何参考。接入需产品级绝对定标、经验证的米制几何及用途许可。 |
-| WorldView / SpaceNet | DN、几何和道路评价参考。缺产品级定标附属资料。度制及融合版本按各自几何与处理域评估。 |
-| WorldStrat SPOT | 本地恢复了 21 个带 DIMAP 证据的产品，可得到 Rayleigh 校正反射率和正射几何。用作有许可条件的科研参考。重建接入仍需对应物理域及质量协议。 |
-| SEN2VENµS | 本地 FGMANAUS 归档有 129 个配准对，作为超分辨率配准参考。S2 经双三次配准，VENµS 侧经跨传感器辐射拟合，适用各自许可。 |
-| HLS、标签、地形及物理资料 | 用于跨源参照、下游评价、质量或条件输入。下游验证标签与预训练隔离。 |
+| Sentinel‑2A/B/C MSI | Core 已在空间响应 v1 中按平台补齐。FLAIR-HUB S2 的 134 个 VAL 父景仍需核实平台、原产品和波段映射。[传感器和产品文档](https://sentiwiki.copernicus.eu/web/s2-documents) |
+| VENµS | SEN2VENUS 的 VENµS 分支目前 129 TRAIN／2 VAL 景六项均缺。CESBIO 提供 B1–B12 的波长与响应数表，可建立源 SRF 并计算中心波长、带宽。当前产品含光谱拟合波段，须按实际混合系数和重采样处理建立有效响应。[CESBIO 实测资料与曲线下载](https://www.cesbio.cnrs.fr/multitemp/ven%C2%B5s-characteristics/) |
+| SPOT 6/7 | 已识别平台的 WorldStrat 产品目前只有中心波长。Airbus 手册含光谱响应、成像与恢复后 MTF 的区别；按平台、波段、处理级别核对后可计入对应字段。FLAIR SPOT 未区分 6/7，不能直接指定其中一台的参数。[Airbus SPOT 图像用户手册](https://storage.googleapis.com/p-ssp-iep-prod-8ff-strapi-uploads/SPOT_User_Guide_2021_09_low2_d145a2a31b/SPOT_User_Guide_2021_09_low2_d145a2a31b.pdf) |
+| WorldView‑2/3、GeoEye‑1、QuickBird‑2 | 可从原始影像元数据核实波段、采样间距与厂家 effectiveBandwidth。其定义需和项目按半高宽定义的带宽对齐，适合优先追溯逐波段响应曲线。融合、正射和重采样产品分别登记处理方式。[DigitalGlobe 星座定标说明](https://csda-maxar-pdfs.s3.amazonaws.com/ABSRADCAL_FLEET_2016v0_Rel20170606.pdf) |
+| Landsat 9 OLI‑2 | Core L9 的 524 TRAIN／10 VAL 景已有四项，缺 PSF、MTF。OLI‑2 已发布空间性能测量，所核实的边缘斜率指标不足以唯一还原逐波段二维 PSF。L8 的空间响应仅用于 OLI。[NASA OLI‑2 发射前表征](https://ntrs.nasa.gov/api/citations/20205007874/downloads/08898362_002.pdf) |
 
-逐资产和逐观测清单、冻结成员与遮盖、影像、运行权重及日志按本机发布路径保存。此页提供公开的方案、汇总和发布身份。
-
-[BigEarthNet 官方资料](https://bigearth.net/) · [BigEarthNet-L 数据卡](https://huggingface.co/datasets/isaaccorley/bigearthnet-l) · [SEN2VENµS 发布说明](https://zenodo.org/records/14603764)
-
-## GeoToken–DualViT R3 数据绑定
-
-复用 `outputs/s2_native_grid_r1/s2_selection_1000/train_1000.jsonl` 的1000个核心 S2 候选父观测，未纳入旧 VAL/TEST。按原隔离组、同次获取、经纬度 bbox 重叠做传递合并，得到987组；seed17 固定组顺序后以最接近70%的前缀拆成700 TRAIN / 300 development VAL。它仍属于开发划分，不能宣称独立测试。
-
-十波段按 B02/B03/B04/B05/B06/B07/B08/B8A/B11/B12 冻结，120m Patch 对应四个12×12和六个6×6原生网格，4×4窗口。对错开10m的裁剪边界选共同20m格边界内的锚点，不插值、不修改源数据。QA与finite、边缘padding共同定义合法支持。1000个观测全部找到同时支持 A 和全部 B1 排程的初始窗口，无排除；G1/G2固定该面板，尚未执行G3窗口轮换。
-
-成员哈希、源发布、Layout、窗口及排除记录见 `outputs/pd_here_geotoken_dualvit_r3/dataset_identity.json`，逐父窗口见 `window_plan.json`。基线的10m→20m区域均值与20m→10m重复只用于线性回归参照，学习模型始终读取原生网格。
+候选资料未写回冻结数据发布。BigEarthNet‑L 的 1,753 TRAIN／36 VAL 景未解析到具体 Landsat 平台，需先追溯源产品。图像展示中的产品像元间距与描述器读取的原生 GSD 分开记录；已重采样产品可能只具备前者。
 
 
-### R3 重复纹理对照使用的修正数据
+16×16 组复用相同的 224 像元网格、QA 和 2,000 TRAIN／272 VAL 冻结成员。其 272 景验证遮盖覆盖 28,832,299 个有效波段像元。8×8 对照在同一 16×16 隐藏区域内屏蔽所有有效子块；两组共同评分范围中，9,608,627 个像元的原生足迹独立，19,223,672 个与可见区域共享。分层中心化误差统一在 16×16 目标块内计算，和常规 8×8 掩码的分母及块内中心化支持不同。共同支持及逐景结果（本地 `../training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch16/token_A/comparison/regions.csv`）
 
-R3 原绑定的 1000 个成员按来源、处理基线、标定参数及独立复核结论分成 20 组。核查了全部缓存哈希、有效值和可读的本地原生栅格，并按组抽样及原展示样本核对远程 10 米源资产，合计 59 个指定样本、6562 项像元对照（含原始 ESA B04 参考）。有源像元对照的波段核验 CRS、像元尺寸、整像元对齐、覆盖范围及 QA 标为有效的像元。远程 10 米源资产采用分组抽查。
+## 224×224 全量 A／B1
 
-880 个 S2 Core10 成员依据已有标定记录改正重复的 −0.1 偏移。另外两景由相同 ESA 产品的原始 B04 和产品标定 XML 独立核验，一景保持原值，一景加回 0.1。共重建 881 个缓存（609 TRAIN、272 开发 VAL），仅对有效像元加回 0.1。成员和顺序、登记窗口、Layout 与既有 QA 掩膜保留，旧数据与权重继续用于复现历史实验。修正数据身份、逐成员记录及新清单见 [纹理对照数据核查](../outputs/reports/pd_here_r3/runs/texture_study/source_audit.json)。
+全量比较冻结 10,099 景 TRAIN、273 景 VAL。既有全量候选中，2,917 景的最细产品网格至少一边小于 30 像元，另 4 景 SpaceNet 3 未通过原有边缘填充 QA 规则。训练集有 5,914 景从同一来源重切，4,161 景保留原始范围，24 景缺少同采集连续训练覆盖而保留原窗。子集的 2,000 个父景都在全量 TRAIN 中。
 
-S60复用同一修正700/300清单、定标、QA及480米窗口。每个原生波段通过可逆索引拆成60米块，10米波段为6×6、20米波段为3×3，保持原像元。每个旧遮盖映射至相应2×2个位置。1000父的缓存摘要、affine和窗原点核对通过；exposure=0的原生隐藏支持逐像元等价。身份见 [S60运行数据绑定](../outputs/reports/pd_here_s60/matched_seed17_v1/identity.json)。
+按仪器计，TRAIN 有 Sentinel‑2 MSI 5,489 景、Landsat 8 OLI 2,044 景、Landsat 9 OLI‑2 525 景、未细分平台的 Landsat OLI 1,753 景。其余为 VENµS、SPOT、WorldView、QuickBird、GeoEye。全量 VAL 沿用 272 景子集验证的原位置、范围与 QA，A 和 B1 共 544 个目标掩码的 SHA‑256 均逐项复核；额外的 1 景 fMoW WorldView‑2 提供 138,520 个 A 目标像元和 68,905 个 B1 目标像元。成员、排除原因及传感器与产品构成（本地 `../outputs/pd_here_s60/input224_full_recut_seed17/members.json`） · 重切清单（本地 `../outputs/pd_here_s60/input224_full_recut_seed17/dataset.json`） · 验证目标（本地 `../outputs/pd_here_s60/input224_full_recut_seed17/validation_targets.json`）
 
-S60整景试验复用已冻结的扩展2,000 TRAIN选择及来源DN缩放，按原生像元中心映射到60米Patch，保证全父QA覆盖和每像元唯一归属。超过512原生像元的父景沿地理Patch边界切块，统计仍按原父观测。2,000父中仅一景切为16块，最大输出510×510。[样本、几何及切片清单](../outputs/reports/pd_here_s60/native512_expanded2000_seed17/members.json)。
+四通道 Swin-T 实验沿用 224 两组的成员和训练窗。各产品取蓝、绿、红、近红外；VENuS 采用发布中对应的拟合波段，宽近红外 Sentinel‑2 采用 B08。不同传感器仍有响应差异。四波段原生 QA 决定 A 的面积支持和 B1 合格候选。B1 在 272 景验证中保留了 137 景的历史隐藏波段，另 135 景按共同集合重选；训练在合格共同波段内轮换。旧权重和新权重的四通道复评均核对相同目标掩码哈希。波段对照（本地 `../training-runs/pd_here/swin_t_common4_continuous_seed17/paired/band_mapping.json`） · 原生验证目标（本地 `../training-runs/pd_here/swin_t_common4_continuous_seed17/paired/validation_targets.json`）
 
-### 整景传感器覆盖与 SpaceNet 质检
+## 224×224 两组共用的训练窗
 
-整景训练与开发验证按实际卫星／仪器分层，数据集名保留作产品溯源，平台未核实的 OLI、SPOT 成员单列。历史 13,020 景全量有 12 层，Core VAL 含 Sentinel‑2 100 景、Landsat 8 88 景、Landsat 9 87 景。
+沿用随机初始化 GSD12 实验的 2,000 个 TRAIN 父景。1,323 景的原最细波段为 128×128，其中 Core Sentinel‑2 的 1,131 景、Core Landsat 8 的 91 景、Core Landsat 9 的 80 景均从同一采集的父产品重切。SEN2VENµS 的 19 景可由同日期、同波段配置、同原生网格的相邻 TRAIN 切片覆盖。另有 2 景缺少连续覆盖，保留原范围。其余 677 景用原范围。重切保留原窗中心像元的值和 QA，检查新足迹与验证、测试区域的交叠。两组对全部输入按可见面积映射到 224×224。
 
-SpaceNet 3 多光谱 `img157` 源 TIFF 没有声明 NoData，八个波段同时为零且连通边界的像元占 92.7%。旧缓存报告 99.65% 有效，扣除背景后有效覆盖约 7.2%。该数据入口按共同边界零填充校正，校正后有效覆盖低于 50% 的候选剔除。核查标记 4 景 TRAIN、2 景 VAL_EXT、3 景 TEST_EXT。新全量候选为 13,016 景，并准备覆盖全部 12 层的 2,000 TRAIN／275 VAL 比例清单。样本继承原角色，历史结果对应原发布身份。
+验证沿用固定 272 景原始地理范围、原生 QA 和 A/B1 目标，以便和原实验逐像元复评。各来源重切、保留数和缓存摘要见两组共用清单（本地 `../outputs/pd_here_s60/input224_recut_seed17/dataset.json`）。Core 取窗（本地 `../scripts/prepare_pd_here_224_windows.py`） · 连续切片覆盖核查（本地 `../scripts/complete_pd_here_224_windows.py`）
 
-[卫星、产品、实际入模 GSD、波段与有效数](../outputs/reports/pd_here_s60/current_results/satellite_inventory.csv) · [质检与候选清单哈希](../outputs/reports/pd_here_s60/current_results/results_snapshot.json)
+## 历史 120 m 足迹实验的冻结子集
 
-无遮盖 Autoencoder 固定上述筛查后的 2,000 TRAIN 与 275 VAL，DN 使用 TRAIN 产品域尺度。2,000 景均参与训练。VAL 中 QuickBird‑2、WorldView‑2、WorldView‑3 各一景缺少对应的 TRAIN 输出布局，留出评分覆盖其余 272 景和 9 个传感器分层。总览为这三个传感器补画已标注的 TRAIN 示例。逐景记录入模波段、实际 GSD、有效像元数和原生切片。[运行成员](../outputs/reports/pd_here_s60/unmasked_autoencoder/spatial60_unmasked_2000_ep10_seed17/members.json)
+120 m 足迹基线的 A/B1 和无遮盖 AE 共用 **2,000 个 TRAIN 父观测与 272 个开发 VAL 父观测**。`data_split()` 从质量筛查后的 275 景候选 VAL 中取与既有 60 m 实验可评分成员的交集。实验身份记录两个候选清单和最终成员的 SHA-256。TEST 与 TEST_EXT 保持隔离，开发选择使用 VAL。成员绑定（本地 `../scripts/train_pd_here_query_gsd6.py`） · [TRAIN 候选](../outputs/pd_here_s60/sensor_gsd_validation_seed17/coverage_qc_revision/screened_train2000_candidate.json) · [VAL 候选](../outputs/pd_here_s60/sensor_gsd_validation_seed17/coverage_qc_revision/screened_val275_candidate.json)
 
-[冻结 TRAIN](../outputs/pd_here_s60/sensor_gsd_validation_seed17/coverage_qc_revision/screened_train2000_candidate.json) · [冻结 VAL](../outputs/pd_here_s60/sensor_gsd_validation_seed17/coverage_qc_revision/screened_val275_candidate.json)
+下表为实际 272 景预测的卫星和产品构成。相同卫星不同产品分别保留物理域和实际输入网格。GSD 值按发布登记，单景以其仿射和几何记录为准。卫星与产品清单（本地 `../outputs/pd_here_s60/sensor_gsd_validation_seed17/coverage_qc_revision/satellite_inventory.csv`） · 实际验证分层与有效数（本地 `../training-runs/pd_here/patch120_footprint_spectral_ae20_seed17/ae/native_eval/best_epoch_016/metrics.json`）
+
+| 卫星或仪器 | VAL 父景 | 入模波段与采样 |
+| --- | ---: | --- |
+| Sentinel‑2 MSI | 177 | Core 40 景，10 波段，10/20 m。FLAIR 134 景，10 波段，10.24 m 派生网格。SEN2VENµS 3 景，8 波段，10/20 m 配准网格。 |
+| Landsat 8 OLI／Landsat 9 OLI-2 | 43／10 | Core 各 7 波段，30 m |
+| Landsat OLI，平台未确认 | 36 | BigEarthNet-L，7 波段，30 m，DN 域 |
+| SPOT 6／SPOT 7／未区分 SPOT 6/7 | 1／1／1 | 各 4 波段。WorldStrat 6 m，FLAIR SPOT 1.6 m |
+| VENuS | 2 | SEN2VENµS，7 个拟合波段，5 m |
+| GeoEye‑1 | 1 | fMoW，4 波段，约 1.78 m，DN 域 |
+
+新的子集及全量划分按实际卫星和仪器分层，核对 TRAIN 与 VAL 的比例覆盖、稀有来源和每项任务有效数。数据集名登记为产品来源。平台无法核实的成员单列，同时按原采集、血缘、地点和内容检查角色隔离。现有对照继续使用已经冻结的成员与质量规则。
+
+## 当前输入和评价合同
+
+- 每景登记产品与物理域、波段、中心波长、各轴 GSD、CRS、仿射、定标和逐波段 QA。共用北向、轴对齐的米制几何，不同网格仍按各自坐标打包、对齐与回填。原生网格与产品自带的派生网格分别标记。[资源清单](../data/datasets.json) · [物理目录](../data/physics/sensor_physics.json)
+- 已定标地表反射率直接读取。`stored_dn` 按冻结 TRAIN 的 `dn_scales` 适配训练尺度，预测复评按发布单位分别报告。比较逐卫星 MSE 时使用共同物理域和合法支持。
+- QA 有效、任务可见和目标支持分别跟踪。新的配对队列保留同时满足 A 与 B1 的成员。无有效像元、无合格目标及过低有效覆盖的成员在冻结前记明原因。仅凭黑色显示无法判断像元有效性，检查原值、QA、色标和实际评分掩码。
+- A 约遮盖 25% 合法地理组，单 120 m Patch 父景使用 60 m 子区，涉及 452 TRAIN／135 VAL。B1 遮盖一个合格波段，AE 监督全部 QA 合法像元。逐项比较时固定遮盖和共同支持，原生梯度仅使用两端均合法的邻接边。归约按像元、波段、父景，报告实际有效计数。损失实现（本地 `../src/pd_here_s60/query_gsd6_loss.py`）
+- 固定 120 m Patch 中，完整 10 m 和 30 m 单波段规则网格分别约有 12×12 与 4×4 个位置。给定同一地理幅面，Patch 分区由米制边界确定；实际有效 Token 数还受 QA 和覆盖影响。不同传感器的场景大小可能不同，应同时量化 Token 数、有效像元/Token 和单位面积的重建细节。
+
+## 全量光学发布与外部资源
+
+- PD-HERE 整景历史全量队列使用 **13,020 TRAIN／273 VAL**。60 m 单空间 ViT 的 25% 遮盖运行仍为暂停，成员和布局以该实验身份为准。全量遮盖运行身份（本地 `../outputs/pd_here_s60/full_native_ae_selection_seed17/s60-wholescene-spatialvit-mask25/identity.json`）
+- 历史光学发布 `pd_here_full_optical_v4` 独立冻结 7,908 TRAIN／275 VAL／298 TEST，包含 S2 和 Landsat 8/9。更早的冻结研究发布含每种传感器配置 400 TRAIN、100 VAL、100 TEST。各清单适用各自的训练合同。全量光学发布（本地 `../outputs/encoder_v4/pd_here_full_optical_v4/release.json`） · 研究发布（本地 `../outputs/encoder_v3/data_download_plan/research_dataset_v2/release.json`）
+
+### PD-HERE 扩展光学发布
+
+`pd_here_optical_expansion_v6` 冻结扩展 5,158 TRAIN／1,228 VAL_EXT／1,665 TEST_EXT。SEN2VENµS、FLAIR、WorldStrat、BigEarthNet、SpaceNet、HLS、fMoW 各自保留官方产品、质量证据、角色和物理域。数据准入与模型输出能力分别核验。EnMAP、Sentinel‑1 和高分摄影影像另有历史或独立合同。扩展数据交接（本地 `../outputs/encoder_v4/pd_here_optical_expansion_v6/DATA_READY.json`） · 准入与拒绝记录（本地 `../outputs/encoder_v4/pd_here_optical_expansion_v6/acceptance.json`）
+
+### 自适应整景模型的 2,000 景训练子集
+
+以原 2,000 TRAIN 为基底，按父观测最细原生波段的高、宽各至少 30 像元筛选。437 个 FLAIR-HUB S2 父观测均为 10×10，从 TRAIN 移出。全部缺额由冻结 TRAIN 发布中通过 A/B1 目标支持核验的 Core Sentinel-2 父观测补齐，按 seed17 哈希排序确定。仍保留 5 个 BigEarthNet-S2 父观测，其最细网格为 120×120，部分 60 m 波段为 20×20。Core Sentinel-2 从 828 增至 1,265 景，合并后的卫星与仪器分布逐项相同。开发 VAL 仍为原 272 景，含小图以便检验适应性。任务目标逐景 SHA-256 与原配对基线一致。[成员与产品替换清单](../reports/pd_here_s60/token_mae25/patch8_tokenMAE25_Aonly_spectral1_subset50_seed17/token_A/members.json) · 固定验证支持（本地 `../training-runs/pd_here/native_scene_adaptive_spectral_spatial_vit_seed17/paired/validation_targets.json`）
+
+### 整 Token MAE 子集
+
+整 Token A25% 沿用经尺寸筛查和同卫星补齐的 2,000 个 TRAIN 父景、原 272 个 VAL 父景及原训用重切清单。每景从共同 28×28 网格的 QA 有效空间位置中抽样，各波段共用。索引、QA 后评分值数及掩码哈希保存在每组的 `token_A/token_targets.json`。训练和验证 MSE 均按被遮盖 Patch 计。模型输出值与真值使用训练域的同一尺度，预测归档附固定索引；历史 A 的原生掩码登记单独保留。
+
+
+### FLAIR-HUB S2 的描述器输入
+
+冻结扩展清单将该产品的仪器登记为 `S2A/B unresolved`。按仪器与波段匹配资料目录时落到 `physical_id=unknown`，该条目的六个字段均标为缺失。扩展产品的有效 SRF、PSF、MTF 按来源标为未知；GSD 来自清单的原生采样间距字段，此产品为 null。例景 B02 的存储网格约 10.24 m，网格间距有记录。补充目录匹配已确认平台的 Core S2。冻结验证集 134 个 FLAIR 父景、1,340 个波段的六项缺失统计来自实际模型输入。目录匹配（本地 `../scripts/pd_here_expansion_physics.py`） · 波段清单构建（本地 `../scripts/build_pd_here_expansion.py`） · 输入统计（本地 `../training-runs/pd_here/full_A_enriched_band192_vs_standard_vit_seed17/flair_descriptor_audit.json`）
+
+
+### 逐波段原生 QA 至少 50%
+
+TRAIN 与 VAL 都按每个输入波段各自的完整原生窗口计算。对所有波段检验 `2 × QA有效像元数 ≥ 窗口像元数`，任一波段不足即剔除整景。统计在 QA 足迹裁切、插值和 MAE 遮盖前执行。复建入口 `scripts/build_pd_here_qa50.py`；PD-HERE Token MAE 使用历史多卫星参数加 `--native-qa50` 读取独立筛选版本。保留父景沿用原固定 A 遮盖；新实验按实际保留景数登记。
+
+全量保留 25,450 TRAIN／694 VAL，剔除 4,550／117；嵌套子集保留 2,951 TRAIN／352 VAL，剔除 549／56。这里仅筛选当前成员，没有补采。全量 Aqua MODIS 的 1,500 TRAIN／40 VAL 全部被剔除，当前输入中的第 6 波段在 1,540 景里的最高原生有效率为 42.97%。全量分来源清单（本地 `../outputs/pd_here_s60/full30000_native_seed17_qa50/qa50_summary.json`） · 子集分来源清单（本地 `../outputs/pd_here_s60/subset3500_multisat_seed17_qa50/qa50_summary.json`）

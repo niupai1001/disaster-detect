@@ -1,121 +1,76 @@
-# 跨卫星表征的Agent职责与维护规则
+# Agent 职责与交接
 
-## 负责什么
+## 当前实验交接
 
-负责USE V1、USE V2、共享单波段CNN和Encoder V1–V3。Encoder V3包含原参与率聚合与latent-response设计演变，不再分成两个研究版本。滑坡只是本工程的一项下游验证。
+交接快照为 2026-11-26 美东晚间。先查登记的 `current_baseline` 与两份队列，再交叉核对实际进程、物理 GPU 预留、`history.json`、`last.pt` 和阶段日志。用户约定每两小时巡检。交接时桌面应用更新旧任务 ID `pd-here-gpu` 返回任务不存在，定时执行状态待核实。冠军暂停已由项目队列独立执行。Viewer 的浅版 Swin-L 已从当前数据目录的隐藏列表恢复，运行 ID 为 `e31b91ddf02f4c198b6ba21bc86fa1cc`。[版本与数据集登记](../configs/pd_here_s60/versions.json)
 
-## 谁维护哪里
+- **标准 ViT-S/8，全量 QA40 300 轮**，已完成 147 轮，最佳验证 A MSE 为 0.00014998（第 146 轮）。沿用现有作业。训练日志（本地 `../training-runs/pd_here/full300_qa40_vit_and_subset_winner_seed17/vit_producer.log`）
+- **子集冠军 Swin-L 2/2/18/2，全量 300 轮，用户已暂停。** 已完成 0 轮、优化器更新 0 次。此前大样本测试的相对梯度差为 3.45%，超过 2.5% 门槛。选型与 80 轮子集权重已保留。只有用户明确恢复后才重启这一项，先解决数值差异、在实际用卡重新测速核验。与 ViT 的 811 景全量配对也随之等待。[选型](../training-runs/pd_here/full300_qa40_vit_and_subset_winner_seed17/selection.json) · 预检日志（本地 `../training-runs/pd_here/full300_qa40_vit_and_subset_winner_seed17/winner_producer.log`）
+- **随机四尺度，同波段全图自注意力，子集 80 轮**，已完成 13 轮，最佳验证 A MSE 为 0.00043842（第 13 轮）。四个空间块均参与训练。以四尺度冻结全图模型为直接对照，完成后复评同一套隐藏位置与原生足迹。训练日志（本地 `../training-runs/pd_here/global_random_and_patch16_qa40_subset80_seed17/random_four_train.log`）
+- **16×16 单尺度保留波段轴，子集 80 轮**，CPU 隔离和 408 景遮盖已核验，等待同队列上一组训练与复评。随后在自动预留的 GPU 上测速，按同一片隐藏像元与 8×8 组配对。两组都沿用已启动的串行队列。队列入口（本地 `../training-runs/pd_here/global_random_and_patch16_qa40_subset80_seed17/run_pair.py`） · 当前阶段（本地 `../training-runs/pd_here/global_random_and_patch16_qa40_subset80_seed17/queue.log`）
 
-| 职责 | 负责的内容 | 交付位置 |
-|---|---|---|
-| 方案负责人 | 目的、想法、继承与替换、参考来源、推动变化的关键发现 | DESIGN.md |
-| 数据负责人 | 资源、来源、数量单位、输入配置、质量与使用边界 | DATA.md及实际清单 |
-| 工程负责人 | 实现、配置、测试、性能与恢复 | src、configs、tests、独立运行产物 |
-| 执行负责人 | 已授权实验的预检、推进、预算、异常和产物完整性 | outputs及任务登记 |
-| 评价负责人 | 正式结果、可比条件、best/last及版本解释 | RESULTS.md及验收文件 |
-| 文档协调者 | 命名、跨文档一致性、引用和目录路由 | 五份固定文档 |
+子集默认从头训练 80 轮，QA40 的 3,500 TRAIN／408 VAL 每轮 110 次更新，共 8,800 次。冻结实验逐轮核验各尺度的冻结权重，随机四尺度逐层核验可训练性。两类都执行同卡零更新测速、遮盖与梯度隔离。历史 50／100 轮结果保留原预算。
 
-角色可兼任，不能把启动进程或工程检查称为研究完成。共享正文按整文件认领，由一个持有者合并增量。
+通用协作从 [工作区 AGENTS](../../AGENTS.md) 开始。进入本项目后按任务读取 [README](../README.md) 和相应专题。单任务直接执行，遇到实际的并行修改冲突时协调具体文件。
 
-## 开工与交接
+| 要维护的内容 | 位置 |
+| --- | --- |
+| 项目入口、目录与可运行命令 | [README](../README.md) |
+| 结构、选择和待验证问题 | [DESIGN](DESIGN.md) |
+| 资源、数据身份、质量和角色 | [DATA](DATA.md) |
+| 正式结果、条件、解释与证据入口 | [RESULTS](RESULTS.md) |
+| 执行规则和交接 | 本文档 |
 
-先读根AGENTS、README及本页，再只读相关专题。使用原任务登记查询范围与持有者，保留已完成成果；未知作者写待核实，旧active不证明进程存活，也不表示可自动接管。当前登记入口为Encoder V3outputs/encoder_v3/agent_work.json；USE仍沿用滑坡工程登记器，查询工具为根.project/inspect_workspace.py。
+五份固定文档用新结论重写对应小节。逐轮日志、预检、原生图和逐景指标进实际运行目录，旧稿与历史说明归入 `outputs/documentation`。源码、权重、运行目录按架构和实验身份组织。交接说明应包含当前基线、已验证结果、仍待验证的问题和下一动作。
 
-交接写清：任务ID、目标、负责人、授权、具体文件范围、依赖、实际配置与覆盖、成员与统计哈希、初始化、预算、选模、运行状态、证据、未验证项和唯一下一动作。纯文档任务不填训练参数，也不为补齐表格启动训练。
+## 表达与编码风格
 
-## 每份文档如何维护
+- 表达简洁、直接、有逻辑。先回答问题，再按计算顺序说明必要细节。相同术语用于不同模块时，写明所属模块和输入。省去重复说明和防御性措辞。
+- 代码清楚呈现主流程。针对实际输入约束和已知故障做必要校验，避免为假设情形堆叠分支、兜底逻辑和重复检查。
 
-- DESIGN说明为什么这样设计，关键发现只写推动变化的少数结果；预算和测试不单列版本。
-- RESULTS保存每个正式方案的完整比较，解释机制与证据，不复制设计全文。
-- DATA按资源组织，说明有什么、从哪里来、怎样读取；实验保留成员与处理配置，不复制一套阶段数据史。
-- README说明安装、目录、命令与验证，不代替设计或分工。
-- 本页维护职责、认领与交接，不追加每日进度。
+## PD-HERE 训练工作流
 
-新增内容替换对应小节，不在文末按日期无限追加。配置、曲线、原始评价和验收保存后再回写固定文档并finish；受阻写原因、证据和下一动作。旧文档、历史队列和已有checkpoint都不构成新实验授权。
+1. **先核对实现。** 核验隐藏值与梯度隔离、原生回填、partial QA、跨父隔离、真实尾批、GPU 前反向和 AdamW 恢复。设计和旧权重分开保存。
+2. **所有实验先完成提速，再开始训练。** 基线、结构对照、消融、微调以及子集和全量都适用，排队任务在启动时逐项核对。
+   - 真正启动任务时按物理 UUID 采样所有可见 GPU 的利用率和空闲显存，优先选择计算与显存余量都充足的卡。训练进程持有该卡的预留锁；队列不提前绑定卡号。换卡从完整轮末的模型及 AdamW 状态继续，在目标卡重新测速。
+   - 能跑通和合批范围内相对最快只完成了部分验证。对照同卡同样本的已知吞吐；若同等工作量下明显慢于可用卡或既有配置，先查设备争用、传输与显存，再决定能否更新。持续变慢要复测并保留原卡和新卡的原始计时。
+   - 在目标 GPU 上固定权重、样本、顺序、遮盖和评价支持，先定位主要耗时与显存瓶颈。针对瓶颈测试可行的等价改动，包括数据读取和搬运、内部合批、算子选择等；保持优化器批量和损失归约一致。
+   - 候选方案先预热，再重复重放多个真实批次，覆盖常规批、代表性大景和尾批。记录每批规模、前反向耗时中位数及波动、景/秒、峰值显存、GPU 型号与占用情况，以及损失、梯度和隐藏值隔离的核验结果。测速时优化器更新数为零。
+   - 选出数值通过、显存可承受且稳定最快的方案。最快点落在已测范围边界、仍有显存与并行余量时，继续测试更大的配置，直至吞吐趋稳、回落或达到资源上限。记录主要瓶颈、选型依据和实际启用配置，再启动正式训练。
+   - 只有结构、任务、精度、输入规模、执行路径和目标设备负载匹配时才复用测速记录。结构或运行条件改变时补测受影响部分。并发任务共享同一卡时，先测合计吞吐与各自轮时；显存争用或轮时持续恶化时调整调度，再复核实际轮时。
+3. **先做子集实验。** 在用户授权的任务、初始化和预算内运行。对照固定成员、任务、遮盖和训练策略。按卫星和产品域核对数据覆盖。交付 A、B1 的训练和验证损失、参数量、耗时、best/last、曲线和固定图。无遮盖实验报告 AE，若用同一权重复评 A/B1，标明为零样本诊断。预测图包含 Sentinel‑2、Landsat 8、Landsat 9，以及合格的扩展来源，并附原生分辨率、波段数和有效父数。
+4. **由用户决定全量。** 子集交付后，等待用户确认是否全量及候选、初始化和预算。启动前再次核对全量 TRAIN/VAL 比例覆盖并冻结成员。暂停的历史运行按原身份保留，按用户指令恢复。 早期子集方案曾分别登记前三个模型各 200 轮，以及前代可训练空间层基线 300 轮。当前 QA40 作业按本页交接与最新用户授权执行。筛选和第 200 轮权重复用条件见 [RESULTS](RESULTS.md#子集筛选与全量晋级)。
 
-## 执行约束
+**实验使用的数据版本。** 新实验和对应基线使用同一份登记的物理信息目录，启动前同时核对成员和目录哈希。原数据版用于复现历史对照或检验元数据本身的增益。300 轮配对已完成。后续新实验的子集、全量和 A／B1 迁移统一使用补充版 `s2_spatial_v1`。对照组只有原版结果时，在补充版上补做必要基线。Viewer 按每次运行实际读取的数据版本登记。
 
-既有用户停止的训练和预检预算保持停止。Encoder V3当前方案按本次研究演变资料统一设计；接口的实际实现、数值冻结与验收须另核对，不能凭文档措辞启动真实更新。旧214次预检属于工程记录，不是正式结果。配对机制、偏移数值与配对准入分别核验。
+基线演进采用追加登记。新阶段在 `versions.json` 的 `baseline_lineage` 中引用父模型、改动和代表运行，保留旧阶段的模型 ID、权重与 Viewer 日志。README 同步更新演进表；当前默认模型单独由 `current_baseline` 标识。
 
-数据、成员、质量规则和统计未变时复用已有审核，只核验实际绑定；发生变化才检查受影响部分。运行使用冻结发布，不能原地改动在跑或可恢复作业绑定的源码和配置。
+当前设计由 `current_baseline` 登记，名称为“新基线-冻结空间头”。新增对照沿用冻结的两个同波段空间块与单像元头，使用 `--v4-descriptor --gain-mode band192-hidden256 --descriptor-trial frozen-dinov2 --s2-spatial`。前代可训练空间层与早期关系描述器分别由 `previous_band192_baseline`、`previous_relation_baseline` 登记。[基线配置](../configs/pd_here_s60/versions.json)
 
-## V3-H文档范围与后续任务
+每组结题后按设计问题更新 [结论与设计决策](RESULTS.md#结论与设计决策)，写明比较条件、数值、可以复用的决策和仍需区分的机制。全量 A 报告以登记的标准 ViT-S/8 为重建对照，同时报告最佳轮、末轮及后期走势。新的联合目标必须用完整的联合前反向测速，并沿用自动选卡、零更新、梯度等价和隐藏值隔离要求。
 
-本次用户明确要求新增[V3-H设计](V3-H_DESIGN.md)与[实施计划](V3-H_IMPLEMENTATION_PLAN.md)，作为五份固定正文规则的特定例外。详细规范和唯一阶段计划保存在这两份文件，README提供入口，DESIGN提供演变导览；RESULTS/DATA本次不变。
+历史实验的 Viewer 添加 集中日志目录（本地 `../training-runs/pd_here/viewer`）。显示名使用「训练集｜用户确认的完整模型名」，例如「2000子集｜120mPatch-逐波段局部编码-原生足迹光谱更新-全局两层」。已有名称以确认记录为准，新结构用能够描述 Patch、分支、融合和宽度的名称。轮数、seed、运行身份登记在配置中。
 
-本轮文档协调者为当前Codex聊天，范围仅README、DESIGN、AGENT_ROLES及两份V3-H Markdown。已查询原登记与工作树；本地主分支原有未提交DESIGN及登记增量保留，不覆盖、不自动纳入本次提交。阶段任务卡见[计划§18](V3-H_IMPLEMENTATION_PLAN.md#18-可执行任务依赖与门禁)，角色均待实际认领，不代表已派发或完成。
+**模型与 Viewer 的指标契约。** 生产端按身份和冻结数据声明任务、split、公式、QA、遮盖、父景集合、归约、单位和优化方向。原始整 Token A 先逐隐藏 Patch 平均 QA 有效的波段像元，再逐景平均 Patch、逐轮平均父景。B1 在单个被遮盖波段内平均有效像元，再平均父景。复合目标保留各自公式；训练时已记录的共同像元分量可单独比较。历史缺失分量保持缺失。独立／共享原生足迹、全量／子集及不同遮盖支持分别报告。
+   
+新运行或续训使用项目训练日志写入器。在首步前核对测速报告和指标定义，在每轮发布前核对原始 history 的 epoch、更新步、键及数值。同步登记再次逐点审计；历史显示名允许变更，原始点和值的含义保留。训练入口、项目登记和 Viewer 的共同测量条件须一致。机器契约（本地 `../scripts/pd_here_metric_contract.py`） · 生产端核验（本地 `../scripts/pd_here_training_log.py`）
 
-后续用户明确要求“继续完成试验进入训练”，当前任务`encoder-v3-h-implementation-training`由本聊天持有新hierarchical源码、对应测试、新配置/入口和独立输出目录。旧宽范围任务身份保留，本次不改旧shared_mae/latent_response或冻结作业；登记中的范围重叠由本轮具体授权说明，不能解释为接管全部Encoder V3。
+224 网格 MAE 的六组对照使用「训练集与轮数｜每波段第一层输入｜波段入口｜注意力顺序｜解码方式」作为 Viewer 运行名称。例如「子集50轮｜像元值（1通道）｜整图卷积｜跨波段→同波段空间｜合并解码」。模型结构从本次运行的配置生成，日志与 checkpoint 沿用各自稳定的运行 ID。命名实现（本地 `../src/pd_here_s60/mae_names.py`） · 按架构查日志、权重和预测（本地 `../training-runs/pd_here/input224_value_only_six_seed17/实验索引.md`）
 
-执行顺序：契约冻结→动态几何/并行Token→三主干→双向交互→Decoder/MAE→JEPA→Hybrid闭环→profiling/审查→工程交接。各阶段以设计ID、代码符号、测试及实测证据逐项对应验收；不能以输出形状或loss下降代替设计一致性。本聊天负责实现，用户授权的`/root/v3_h_independent_review`负责只读独立审查，已在CPU回归及实际合成CLI恢复检查后放行当前MAE；不替代Hybrid容量或研究效果验收。
+### 当前 A 任务的整 Token 实验
 
-后续任务仍在原`outputs/encoder_v3/agent_work.json`核对owner和具体范围，不抢占整个src/encoder_v3。实现、试验和新训练遵循本轮用户授权，首段独立MAE配置与门禁见实施计划§20；Hybrid真实训练另用配置和身份，不静默开启。已发现的OOM及非确定性恢复失败保留为工程证据，未解决前不能放行。
+PD-HERE 的 Viewer 侧栏按 `config.dataset_id` 分组，标题逐字取 `config.dataset_name`。训练入口和历史同步按冻结成员、物理目录的 SHA-256 匹配数据集登记（本地 `../configs/pd_here_s60/viewer_datasets.json`）。同一数据集的 A、B1 和联合训练共用一项登记。
 
-## 当前训练与执行状态
+冻结读出按目标核对登记身份（历史第 44 轮诊断使用 `historical_token_baseline`）、权重、成员和验证遮盖，独立目录保存隔离检查、同卡前反向、分足迹逐景指标、边缘响应与同景图。测速允许反向传播，优化器步数为零。涉及拟合时由用户确认子集范围和预算，完成后再决定全量。
 
-### V3-H首段独立MAE
+当前 A25% 整 Token 入口为 `scripts/train_pd_here_token_mae.py 2 <设备> --v4-descriptor --gain-mode band192-hidden256`。先检验遮盖位置的值与梯度隔离、Encoder 的实际序列长度及批处理数值，再实测前反向时间后训练。每组保留各自的模型身份、掩码、预检和 Viewer 记录。在同一掩码上评价不同架构，按 224 网格的遮盖 Patch MSE 选轮；历史地理遮盖按原生 MSE 另列。用 `scripts/report_pd_here_token_mae.py` 生成共同原生足迹分层及固定图。
 
-用户选择独立MAE10 Epoch后再做Hybrid。原`release_mae_v1`/Run `16b8d41b69ec4224bbb01cc252564f23`保留STOPPED165；加速`e659ccc`/`release_mae_accelerated_v1/execution_gpu1`/Run `cd7c5ee4fa22441c844bfb93586c1d2b`完成208更新后计算209批CUDA非法访存，保留FAILED与last200/best175。用户要求再次开始训练并优先双卡；从200迁移到独立`release_mae_dual_v1`执行身份，原Run不改。仍以10个完整Epoch/2330逻辑批次为数据覆盖，8次未checkpoint更新的重放在spent_updates另计，Hybrid未启动。
 
-同一任务`encoder-v3-h-implementation-training`负责双卡门禁和恢复。`parallel.TwoDeviceBatch`两个worker各有独立TRAIN适配器及物理catalog，避免EnMAP LRU共享；全局观测均值梯度相加，单次clip/optimizer/scheduler/EMA后广播，任一worker失败本批不更新。50项CPU回归、201/209真实批次配对、两最大原生观测并发容量及双卡完整状态下一步恢复通过，短段中位加速1.94倍。运行使用与门禁相同的同步CUDA、确定性FP32，每批保存；此前异步非法访存仍未确定根因，不宣称已根治。审查只读，改动不触碰旧冻结模型或原始数据。
+Viewer 的输入数据版本用登记的 `dataset_id`、名称与物理资料目录指纹区分。评分版本用被冻结的成员和重切清单指纹区分。元数据对照还要求成员、评分支持、掩码及归约一致。变更指标或数据登记后，用实际 Viewer 对两版全量运行执行推荐及查询，逐点比对训练／验证 MSE 与模型历史，并检查全量与子集的负对照。跨版本检查（本地 `../scripts/check_pd_here_viewer_physics_comparison.py`）
 
-用户已明确暂停当前实验，phase为USER_PAUSED，STOPPED1312/5.632 Epoch、spent1320（含8重放），last1312、best932/第4轮末/完整383VAL0.4444412768，pause_record.json保留指令与检查点SHA。源码`8372d7a`仍冻结于`release_mae_dual_v1/runtime`，Viewer Run `3666b4153ea5457697c9b3188e8b5958`保持原身份，不移除STOP_REQUESTED，不自动续训或启动Hybrid。当前只读最佳权重可视化脚本为scripts/visualize_v3_h.py，图集reconstruction_best_v2；383VAL复算精确一致，18重建案例/4光谱，独立审查核对选样/掩膜/刻度/角色。协调者保留原任务与暂停预算，不接管其他GPU进程、旧LR或已完成共享MAE预算。
+## A 与 B1 的默认训练顺序
 
-### V3-H A-only独立训练
+先完成 A25% 训练，按 A 验证 MSE 最低轮选取模型权重。联合阶段从这份权重开始，重新建立 AdamW；损失为 0.95 × A 像元 MSE ＋ 0.05 × B1 像元 MSE。分别发布两项任务的训练和验证 MSE，记录第一阶段权重路径、哈希和轮次。两个阶段各自在正式更新前完成同卡加速验证。轮数和数据范围按当次实验预算执行。[训练协议登记](../configs/pd_here_s60/versions.json)
 
-用户另行授权“暂停B1，仅A；优化好加速后开始”，并明确选择“随机初始化，A-only独立训练10 Epoch”。新任务`encoder-v3-h-a-only-training`由本聊天持有hierarchical执行/几何、对应测试、config_v3_h_a_only_v1、独立a_only证据和release_a_only_v1；旧任务与STOPPED1312不恢复，旧检查点不能作为新初始化。新A-only指标与旧0.7A+0.3B1综合指标分开，Viewer方案标mae-a-only。
 
-enabled_tasks覆盖训练、VAL、梯度诊断与检查；可视化只画启用任务，A-only光谱选择隐藏空间位置，不执行B1。几何门禁逐边对照旧归一化Chebyshev谓词（含nextafter半径/小数GSD/大图CSR），不扩大邻域。双卡VAL在worker内关闭梯度、使用独立数据适配器，事务恢复主/副模式。独立55项CPU审查、CUDA旧A对照、最大原生双卡容量、25批异步稳定与完整恢复通过后才新冻结启动。32次固定四源TRAIN工程学习只作可学习性/颜色诊断，不计正式预算；实际正式Run仍从0随机初始化。
-
-新任务已进入A_ONLY_TRAINING：release_a_only_v1/runtime冻结172文件、源码提交8172965，Viewer Run `65525b250ad34747a6024a2cea636754`，mae-a-only方案独立显示。初始化383VAL2.1474302937，best0参数哈希与随机seed17一致；前28步已核对只有A日志、实际optimizer更新及checkpoint，spent=cursor无旧成本继承。10 Epoch为本段新上限，旧AB任务仍paused_by_user/STOPPED1312。正式运行与工程35次独立更新分开；当前进度见新发布status.json；前两完整Epoch实测17.05/18.95分钟，结果与限制归RESULTS。用户请求运行中可视化时，仅复制已验证检查点，在独立进程中推理并核验对应完整VAL记录；不修改在跑runtime、权重或optimizer。当前第525步图集a_only/reconstruction_node_525_v2，独立审查只读，训练继续，不据此外推收敛或完整预算完成。
-
-### 无物理描述器短段对照
-
-用户已授权暂时训练无描述器架构并考虑计算效率，新任务encoder-v3-h-descriptor-free-trial持有hierarchical/descriptor_free.py、对应model/train入口、测试、config_v3_h_descriptor_free_v1、.project/v3_h_descriptor_free_gate.py及独立descriptor_free/release_descriptor_free_v1产物。旧A-only安全停止704/3.0215Epoch，best641，原AB仍STOPPED1312；两者权重及日志不改写，不续入新初始化。
-
-本段明确保留直接学习的波段身份，移除的是物理描述器/Memory/动态卷积。CPU真实入口必须验证max_updates233与2330步LR日程分离、TRIAL_COMPLETE状态；独立审查只读。双卡容量、梯度对照、完整恢复、性能及固定TRAIN学习门禁通过后才能冻结新身份并按本次用户授权启动；工程权重丢弃。新正式短段仅233步上限，后续预算另依据用户要求，不能因epochs10字段自动跑满十轮。该短段已SHORT_TRIAL_COMPLETE，233更新/1Epoch、未自动续训，Viewer dde013a749f5431abb20aea2a587eb6d、源码0ff7831、174冻结文件，初始化cf3da97b…已核验，初始383VAL2.1762696610并已执行真实A-only更新。只读诊断和工程67次通过更新不续入正式权重；失败诊断重跑含在工程131次成本中。
-
-### 旧共享描述器MAE与历史暂停作业
-
-共享描述器与地理Patch MAE的首段正式训练已正常完成10Epoch、2330次更新，状态COMPLETE。最佳点为第10轮末，best与last模型权重一致；没有因查看结果、可视化或文档维护自动续训。旧LR第255步继续保持原暂停状态，旧冻结源码和检查点不改写。
-
-正式运行的冻结源码为outputs/encoder_v3/shared_mae/release_L128_v4/runtime，配置为该目录configs/config_shared_mae_v1.json；同发布目录保存工程/固定样本/Epoch入口/速度验收与readiness.json、authorization.json。formal_run为完整正式结果，reconstruction_best_v2为最佳权重的只读复核与图集。三来源各8成员的工程学习检查与正式10轮分开，不把预检更新数写作正式Epoch。
-
-本次实际配置为L=128m、单GPU FP32、Batch32，TRAIN7442、VAL383、观测等权。每轮完整验证4次，加一次初始化共41次；TVLP位于项目training-runs，真实恢复检查点才延续Run并开启新Session，显示名不含种子。完整身份、曲线和权重以RESULTS中的原始产物链接为准；README只提供运行与查看入口，DESIGN负责当前机制、演变和未解决问题，DATA区分总资源与冻结训练子集。
-
-冷启动、小批次、稳定批次与完整Epoch成本分开记录。当前已获得完整10轮实测，旧25–30分钟估算不再作为实测结论。双卡同步未实现，Windows环境无NCCL；本段没有改变其他GPU作业。
-
-后续评价需保留原成员、QA、统计与固定评价遮盖，区分优化调度导致的平台、重建质量与Encoder迁移能力。没有独立EnMAP VAL，不宣称高光谱泛化。新增训练或实验按用户明确任务推进，本次维护不改变模型、数据、权重或已完成运行。
-
-### 固定物理Encoder的Decoder诊断职责
-
-用户最新限定固定原有带物理描述器Encoder、仅调整Decoder。本聊天持有.project/v3_h_structure_probe.py、.project/v3_h_frozen_encoder_decoder_probe.py及outputs/encoder_v3/hierarchical/structure_diagnosis。原物理A-only best641作为只读初始化，所有正式运行继续STOPPED或TRIAL_COMPLETE；工程优化只持有Decoder参数，必须验证Encoder state哈希不变、梯度None及源best/last/日志不改。目标波段FiLM候选只在工程副本，不覆盖正式模型。
-
-独立Agent只读复核，工程同样本对照不得替代完整VAL、图像质量或整轮成本验收；缓存Encoder特征的短段时间不能外推真实数据吞吐。两均匀/纹理TRAIN控制、输入与端口干预、目标已知或留Patch探针均注明各自因果边界；下一步继续限定Decoder，不自行删除物理Encoder或扩展正式预算。
-
-### 简洁Decoder与30轮训练职责
-
-本聊天持有任务encoder-v3-h-simple-decoder-30epoch：hierarchical源码与测试、simple_decoder配置、.project/v3_h_simple_decoder_gate.py、v3_h_simple_decoder_quality.py、v3_h_simple_decoder_release.py、对应五份正文及V3-H两份用户指定规格、simple_decoder/release_simple_decoder_v1独立产物。旧研究候选任务完成，旧正式运行保持停止/完成；本轮用户授权恢复EnMAP并训练30 Epoch、预热50更新。
-
-主Agent负责简洁实现、L9定位、最终门禁绑定、冻结与实际启动；已有独立Agent只读复核mask/足迹/波段条件/学习证据、双卡容量/恢复及最终身份。正式从seed17随机初始化，Encoder和Decoder都训练；工程固定Encoder和128步权重不带入。TRAIN7442/VAL383，233批尾18、6990更新；来源L9/EnMAP日志属于TRAIN，不伪造独立验证。
-
-开训前必须核对cpu_final_v1、precision_final_v2、pipeline_v1、quality_final_v2及独立审查与最终identity一致，复核原初始化/成员与全部冻结文件SHA。首次epoch0上游梯度0属零末层预期，后续真实更新须检查；不得仅以IDW初值好看来宣称表征修复。后续按V3-H_IMPLEMENTATION_PLAN§26推进及维护固定文档，不续写旧冻结源码。 新Run 465f4c87dc6c4882a740517b7a270a56已RUNNING，180文件冻结于release_simple_decoder_v1/runtime；源码d23a9cf…、随机初始23ae61c3…、383VAL初值.14418921195及真实前17步/EnMAP输入已核验，后续状态以formal_run为准。
-
-### 排除EnMAP的随机原架构短段
-
-用户在Decoder诊断后明确选择原含描述器架构随机重训、排除EnMAP。新任务encoder-v3-h-no-enmap-trial持有train/check/parallel配置传递、对应测试、config_v3_h_no_enmap_v1、.project/v3_h_no_enmap_gate.py、no_enmap/release_no_enmap_v1及可视化兼容。该任务不继承“冻结旧Encoder”的工程路径：原Encoder与原Decoder均随机初始化、均训练；Decoder工程候选只保留为独立诊断。
-
-开训必须核验主/副训练读取器都没有EnMAP、VAL身份不变、7395唯一覆盖/232批尾3、原初始参数hash0958271a相同、完整恢复与真实GPU门禁。实际max_updates232而非2320；TRIAL_COMPLETE结束，不自动续训或重新开启EnMAP。原始资源和旧冻结发布不改；后续统计或重建图使用本次过滤后的数据身份，不能把EnMAP TRAIN诊断偷偷混回新实验。
-
-排除EnMAP的正式短段已RUNNING：Run e5a83915eb97484ebb2081f20df44e50，源码e843a0f59bdbb40adda3d24cd34262ed35ac7a8f、175文件冻结于release_no_enmap_v1/runtime。随机初始参数0958271a…与原含EnMAP实验一致，初始383VAL同为2.1474302937；已核验真实A-only更新、checkpoint与已执行前缀零EnMAP输入。实际进度以release_no_enmap_v1/formal_run/status.json及training_started.json为准，max_updates232后TRIAL_COMPLETE，不将启动视为质量改善或因果结论。
-
-排除EnMAP短段已SHORT_TRIAL_COMPLETE232/1Epoch，实际7395唯一观测、无EnMAP输入；只读图集no_enmap/reconstruction_best_v1完成，原权重和日志不变。VAL0.49616仍差于可见均值，不标记质量通过，不自动恢复或重开EnMAP。
-
-## PD-HERE 整景训练、验证和交付
-
-1. 完成正确性与代表性负载的加速核查，再按授权运行子集。保持模型、样本隔离、遮盖及损失归约。
-2. 按完整训练池的实测卫星／仪器比例冻结子集 TRAIN 和独立 VAL。记录平台未知、稀有分层及实际任务有效数。经 QA 修正的数据以新候选登记。
-3. 训练日志显示「训练集｜用户确认的完整模型名」。每次固定预测同时包含 Sentinel‑2、Landsat 8、Landsat 9，并列本次扩展卫星、实际入模 GSD、波段数及数据角色。
-4. 交付 A、B1 各自损失、验证指标、参数量、耗时、最佳轮和结束轮。细节恢复同时记录常数基线、中心化误差与原生邻接梯度。用户根据子集结果决定是否全量及其初始化和预算。
-
-[整景阶段报告](../outputs/reports/pd_here_s60/current_results/REPORT.md)
+新建多卫星训练及评价队列使用逐输入波段原生 QA 有效率均 ≥40% 的成员版本。按旧版各来源各卫星的 TRAIN／VAL 名额分别补齐，缺额从同来源另行采集。全量与子集通过配额、地理隔离、固定遮盖核验并生成 DATA_READY 后启用。复现历史运行沿用其登记的原成员与固定遮盖。

@@ -1,0 +1,127 @@
+{
+  "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6-band-axis-descdown-b768-random-g1536-patch4-four",
+  "model_name": "逐波段描述器－4尺度随机全图空间块－逐波段尺度拼接、保留波段轴解码（六组相加）－A25%",
+  "epochs": 80,
+  "batch": 32,
+  "seed": 17,
+  "tasks": [
+    "A"
+  ],
+  "ratio": 0.25,
+  "optimizer": "AdamW",
+  "lr": 0.0001,
+  "weight_decay": 0.04,
+  "precision": "BF16",
+  "loss": "masked_patch_pixel_mse",
+  "parameters": 96598816,
+  "train_count": 3500,
+  "validation_count": 408,
+  "members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+  "core_release_sha256": "6a7fb668d2a780f49bed27bcde3475c27c193cfc14d3ee7704436736bc7a79cd",
+  "extension_release_sha256": "66c1fef2132b441b6bc8f88a11d7d45f7cd4324ea0efb6db55d09d0bc91eb28b",
+  "initial_model_sha256": "6372c0fe35dcc2fa088df63fa7e4043685af94bf88508a30d43b4d9b9a444970",
+  "band_width": 64,
+  "device": "cuda:1",
+  "viewer": "N:\\Users\\yzh\\Disater\\earth-representation\\training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\band_axis_four_random_six_subset3500_ep80_seed17_qa40",
+  "global_init": "random",
+  "global_width": 384,
+  "patch_projection": "independent band 192 to 256 to 1024, reshaped 64 by 16",
+  "decoder_width": 384,
+  "encoder_grid": 56,
+  "readout": "sum_six_affine_pixel_groups",
+  "decoder_depth": 2,
+  "decoder_heads": 6,
+  "decoder_position": "fixed-2d-sincos",
+  "decoder_pixels_per_band": 64,
+  "spectral_interaction": "cross-band",
+  "patch_size": 4,
+  "patch_stride": 4,
+  "stem_input": "value-only",
+  "paired_initial_sha256": "5180aa782faf289e210cbd52a4428c045467084c3a4dcbf824750b333401f7d6",
+  "patch_contrast": "position-alternating",
+  "baseline_initial_sha256": "523eb0fd1eecac56cee43828ced4f9e03aad23d710794402a2bb4c7322006442",
+  "input_size": 224,
+  "recut_manifest": "N:\\Users\\yzh\\Disater\\earth-representation\\outputs\\pd_here_s60\\subset3500_multisat_seed17_qa40\\dataset.json",
+  "recut_manifest_sha256": "903b14e3e5ff64be76c596a36f7f3af5f6e881d830968f83fbea4f8a1dabf140",
+  "mask": "shared-spatial-token",
+  "norm_pix_loss": false,
+  "target_grid": 224,
+  "encoder_visible_only": true,
+  "descriptor": "encoder_v4.related_bands",
+  "modulation": "band192-hidden256",
+  "shared_initial_sha256": "edc47180cb70ea05b1ba8c6eb71e8cd7dcb7193bed3bcf46e6a43af7730c1df6",
+  "patch_descriptor": "six independent fields, 32 features each",
+  "patch_bias": "per band: 192 to 64",
+  "merge": "none",
+  "trainable_parameters": 96598816,
+  "descriptor_trial": "four-global-random",
+  "patch_matrix_shape": [
+    64,
+    16
+  ],
+  "encoder_widths": [
+    384,
+    384,
+    768,
+    1536
+  ],
+  "frozen_spatial_blocks": [],
+  "single_head_initial_sha256": "af58dd38c08dd63eff7b3e1c345725350238b2de0568ccd500a761c9d46d3937",
+  "decoder_axes": [
+    "space",
+    "band"
+  ],
+  "six_group_control_initial_sha256": "156dad0a8a9ad4ec7e992440606126e7d9d6b5b2fe0eadbd67f63933c44f717a",
+  "band_axis_control_initial_sha256": "305ebeee3618ed0dc933939d6f5751e5573f6a62aed9e010aa50412450e0ddcc",
+  "downsample": "ordered 2x2 child concatenation to 64; two descriptor depthwise7 stride2",
+  "level_grids": [
+    56,
+    28,
+    14,
+    7
+  ],
+  "level_fusion": "per band: project each scale to 384, align, concatenate, project to 384",
+  "coarse_mode": "random",
+  "level_widths": [
+    384,
+    384,
+    768,
+    1536
+  ],
+  "decoder_projections": [
+    [
+      384,
+      384
+    ],
+    [
+      384,
+      384
+    ],
+    [
+      768,
+      384
+    ],
+    [
+      1536,
+      384
+    ]
+  ],
+  "frozen_stage_hashes": {},
+  "second_spatial_source": "random",
+  "second_spatial_source_sha256": null,
+  "third_spatial_source": "random",
+  "third_spatial_source_sha256": null,
+  "target_patch_size": 8,
+  "mask_group": "four adjacent 4x4 tokens per 8x8 target",
+  "spatial_sources_by_grid": {
+    "56": "random, trainable",
+    "28": "random, trainable",
+    "14": "random, trainable",
+    "7": "random, trainable"
+  },
+  "physics_catalog_sha256": "7d9fc75dfb9f20ace5a637499ef0cf713e3d3f087fc15fa93610c0cf096ffc45",
+  "physics_catalog": "data/physics/multisat_v1/catalog.json",
+  "native_observations_sha256": "2e5968d4a806be881016f44d767de1da7315c9374d9d4b89e40279ff5c525392",
+  "cohort": "subset3500_multisat_seed17_qa40",
+  "minimum_native_valid_fraction_per_band": 0.4
+}

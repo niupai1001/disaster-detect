@@ -1,0 +1,1357 @@
+{
+  "status": "PASS",
+  "selected": 160,
+  "cases": {
+    "regular": {
+      "parents": 32,
+      "reference": {
+        "seconds": 1.7452956000051927,
+        "peak_bytes": 15204377600
+      },
+      "8": {
+        "seconds": 1.89769255000283,
+        "peak_bytes": 15205249024,
+        "gradient_relative_l2": 0.0003808419278357178,
+        "speedup": 0.9196935509930678
+      },
+      "16": {
+        "seconds": 1.4523810500104446,
+        "peak_bytes": 15205249024,
+        "gradient_relative_l2": 0.0006108413799665868,
+        "speedup": 1.2016788569312726
+      },
+      "32": {
+        "seconds": 0.6750627000001259,
+        "peak_bytes": 13452554240,
+        "gradient_relative_l2": 0.0010439277393743396,
+        "speedup": 2.5853829577680223
+      },
+      "64": {
+        "seconds": 0.6001816000207327,
+        "peak_bytes": 17461502976,
+        "gradient_relative_l2": 0.0010755826951935887,
+        "speedup": 2.9079458616273857
+      },
+      "96": {
+        "seconds": 0.5689206999959424,
+        "peak_bytes": 20705694720,
+        "gradient_relative_l2": 0.001244629849679768,
+        "speedup": 3.067730880626492
+      }
+    },
+    "tail": {
+      "parents": 12,
+      "reference": {
+        "seconds": 0.6939980999741238,
+        "peak_bytes": 15229516288
+      },
+      "8": {
+        "seconds": 0.6627156499889679,
+        "peak_bytes": 15228789248,
+        "gradient_relative_l2": 0.0005059984978288412,
+        "speedup": 1.0472034272703181
+      },
+      "16": {
+        "seconds": 0.4919367000111379,
+        "peak_bytes": 15227905024,
+        "gradient_relative_l2": 0.0010487334802746773,
+        "speedup": 1.4107467484300542
+      },
+      "32": {
+        "seconds": 0.2553987500141375,
+        "peak_bytes": 13471862784,
+        "gradient_relative_l2": 0.0012470821384340525,
+        "speedup": 2.7173120461071476
+      },
+      "64": {
+        "seconds": 0.21799204999115318,
+        "peak_bytes": 17086016000,
+        "gradient_relative_l2": 0.0014650941593572497,
+        "speedup": 3.1835936218879928
+      },
+      "96": {
+        "seconds": 0.21663220002665184,
+        "peak_bytes": 17086016000,
+        "gradient_relative_l2": 0.0014616685220971704,
+        "speedup": 3.2035777686269284
+      }
+    },
+    "large": {
+      "parents": 1,
+      "reference": {
+        "seconds": 0.061094250035239384,
+        "peak_bytes": 16284694528
+      },
+      "8": {
+        "seconds": 0.05900554999243468,
+        "peak_bytes": 16282575872,
+        "gradient_relative_l2": 0.0011809825664386153,
+        "speedup": 1.0353983657990224
+      },
+      "16": {
+        "seconds": 0.06038325000554323,
+        "peak_bytes": 16282575872,
+        "gradient_relative_l2": 0.0010665152221918106,
+        "speedup": 1.0117747890289257
+      },
+      "32": {
+        "seconds": 0.06163609999930486,
+        "peak_bytes": 16282575872,
+        "gradient_relative_l2": 0.0012042702874168754,
+        "speedup": 0.9912088862846353
+      },
+      "64": {
+        "seconds": 0.061831949977204204,
+        "peak_bytes": 16282575872,
+        "gradient_relative_l2": 0.0012009148485958576,
+        "speedup": 0.9880692757993758
+      },
+      "96": {
+        "seconds": 0.06617520001600496,
+        "peak_bytes": 16282575872,
+        "gradient_relative_l2": 0.0011934877838939428,
+        "speedup": 0.9232197261279647
+      }
+    }
+  },
+  "hidden_value_and_gradient_isolation": [
+    {
+      "parent": "obs_4c3b7741f9d3d5317b1bf54d",
+      "source": "Core S2",
+      "kept": 588,
+      "hidden": 196,
+      "shapes": {
+        "spectral56": [
+          2352,
+          10,
+          64
+        ],
+        "spatial56": [
+          10,
+          2352,
+          384
+        ],
+        "spectral1": [
+          588,
+          10,
+          64
+        ],
+        "spatial1": [
+          10,
+          588,
+          384
+        ],
+        "spectral2": [
+          196,
+          10,
+          768
+        ],
+        "spatial2": [
+          10,
+          196,
+          768
+        ],
+        "spectral3": [
+          49,
+          10,
+          1536
+        ],
+        "spatial3": [
+          10,
+          49,
+          1536
+        ]
+      }
+    },
+    {
+      "parent": "l8_val_v3_3f967ead9bc9",
+      "source": "Core L8",
+      "kept": 588,
+      "hidden": 196,
+      "shapes": {
+        "spectral56": [
+          2352,
+          7,
+          64
+        ],
+        "spatial56": [
+          7,
+          2352,
+          384
+        ],
+        "spectral1": [
+          588,
+          7,
+          64
+        ],
+        "spatial1": [
+          7,
+          588,
+          384
+        ],
+        "spectral2": [
+          196,
+          7,
+          768
+        ],
+        "spatial2": [
+          7,
+          196,
+          768
+        ],
+        "spectral3": [
+          49,
+          7,
+          1536
+        ],
+        "spatial3": [
+          7,
+          49,
+          1536
+        ]
+      }
+    },
+    {
+      "parent": "FLAIR-HUB S2:UN-S1-3_3-1/48",
+      "source": "FLAIR-HUB S2",
+      "kept": 567,
+      "hidden": 189,
+      "shapes": {
+        "spectral56": [
+          2268,
+          10,
+          64
+        ],
+        "spatial56": [
+          10,
+          2268,
+          384
+        ],
+        "spectral1": [
+          567,
+          10,
+          64
+        ],
+        "spatial1": [
+          10,
+          567,
+          384
+        ],
+        "spectral2": [
+          196,
+          10,
+          768
+        ],
+        "spatial2": [
+          10,
+          196,
+          768
+        ],
+        "spectral3": [
+          49,
+          10,
+          1536
+        ],
+        "spatial3": [
+          10,
+          49,
+          1536
+        ]
+      }
+    },
+    {
+      "parent": "LT05_b266f48b25539455d4572d8e",
+      "source": "USGS Collection 2 Landsat 5 TM SR",
+      "kept": 588,
+      "hidden": 196,
+      "shapes": {
+        "spectral56": [
+          2352,
+          6,
+          64
+        ],
+        "spatial56": [
+          6,
+          2352,
+          384
+        ],
+        "spectral1": [
+          588,
+          6,
+          64
+        ],
+        "spatial1": [
+          6,
+          588,
+          384
+        ],
+        "spectral2": [
+          196,
+          6,
+          768
+        ],
+        "spatial2": [
+          6,
+          196,
+          768
+        ],
+        "spectral3": [
+          49,
+          6,
+          1536
+        ],
+        "spatial3": [
+          6,
+          49,
+          1536
+        ]
+      }
+    },
+    {
+      "parent": "LE07_f4d942441a5977b3b55b5606",
+      "source": "USGS Collection 2 Landsat 7 ETM+ SR",
+      "kept": 588,
+      "hidden": 196,
+      "shapes": {
+        "spectral56": [
+          2352,
+          6,
+          64
+        ],
+        "spatial56": [
+          6,
+          2352,
+          384
+        ],
+        "spectral1": [
+          588,
+          6,
+          64
+        ],
+        "spatial1": [
+          6,
+          588,
+          384
+        ],
+        "spectral2": [
+          196,
+          6,
+          768
+        ],
+        "spatial2": [
+          6,
+          196,
+          768
+        ],
+        "spectral3": [
+          49,
+          6,
+          1536
+        ],
+        "spatial3": [
+          6,
+          49,
+          1536
+        ]
+      }
+    },
+    {
+      "parent": "MOD09A1_5f4ce255a1698ba08aad1d9b",
+      "source": "MOD09A1.061",
+      "kept": 537,
+      "hidden": 180,
+      "shapes": {
+        "spectral56": [
+          2148,
+          7,
+          64
+        ],
+        "spatial56": [
+          7,
+          2148,
+          384
+        ],
+        "spectral1": [
+          537,
+          7,
+          64
+        ],
+        "spatial1": [
+          7,
+          537,
+          384
+        ],
+        "spectral2": [
+          196,
+          7,
+          768
+        ],
+        "spatial2": [
+          7,
+          196,
+          768
+        ],
+        "spectral3": [
+          49,
+          7,
+          1536
+        ],
+        "spatial3": [
+          7,
+          49,
+          1536
+        ]
+      }
+    },
+    {
+      "parent": "MYD09A1_ec180ae70fa2ad53ce8d5549_640_1568",
+      "source": "MYD09A1.061",
+      "kept": 588,
+      "hidden": 196,
+      "shapes": {
+        "spectral56": [
+          2352,
+          7,
+          64
+        ],
+        "spatial56": [
+          7,
+          2352,
+          384
+        ],
+        "spectral1": [
+          588,
+          7,
+          64
+        ],
+        "spatial1": [
+          7,
+          588,
+          384
+        ],
+        "spectral2": [
+          196,
+          7,
+          768
+        ],
+        "spatial2": [
+          7,
+          196,
+          768
+        ],
+        "spectral3": [
+          49,
+          7,
+          1536
+        ],
+        "spatial3": [
+          7,
+          49,
+          1536
+        ]
+      }
+    }
+  ],
+  "variable_band_check": {
+    "input_bands": 9,
+    "output_bands": 10,
+    "withheld_value_gradient": 0,
+    "query_gradient_relative_l2": 0.00033137729042209685
+  },
+  "decoder_seconds": {
+    "all_queries": [
+      1.3995190500281751,
+      0.4961192999908235
+    ],
+    "hidden_queries": [
+      1.4328399500227533,
+      0.5003689999866765
+    ]
+  },
+  "decoder_execution": "all_queries",
+  "down_path": "windows",
+  "down_path_seconds": {
+    "windows": [
+      1.393093199993018,
+      0.5017553999787197
+    ],
+    "grouped": [
+      1.4680708499799948,
+      0.5105987499991897
+    ]
+  },
+  "compact_relative_gradient": [
+    0.00031563357333652675,
+    0.0003218475903850049,
+    0.0004937991034239531
+  ],
+  "representative_replay": {
+    "optimizer_steps": 0,
+    "parents": 140,
+    "training_device": "cuda:1",
+    "gpu": "NVIDIA GeForce RTX 5090",
+    "sampled_device_state": "85 %, 29653 MiB, 32607 MiB",
+    "timings": {
+      "8": {
+        "seconds": [
+          7.855438500002492,
+          7.6955826000194065,
+          8.541745299997274,
+          8.371321499987971
+        ],
+        "peak_bytes": 16349202432,
+        "gradient_l2": []
+      },
+      "16": {
+        "seconds": [
+          6.544480399985332,
+          6.281584499985911,
+          6.913404299993999,
+          6.751815200026613
+        ],
+        "peak_bytes": 16350487040,
+        "gradient_l2": [
+          0.0005309141124598682,
+          0.0005422161193564534,
+          0.0006507216603495181,
+          0.0006614918820559978,
+          0.0010686296736821532
+        ]
+      },
+      "32": {
+        "seconds": [
+          3.472644900029991,
+          3.486392699996941,
+          3.606927999993786,
+          3.7553054000018165
+        ],
+        "peak_bytes": 16359719424,
+        "gradient_l2": [
+          0.0010386612266302109,
+          0.0009120386093854904,
+          0.0008114693919196725,
+          0.000810214492958039,
+          0.0012366159353405237
+        ]
+      },
+      "48": {
+        "seconds": [
+          3.985912299947813,
+          4.016694899997674,
+          3.340430800046306,
+          4.195160700008273
+        ],
+        "peak_bytes": 16370109440,
+        "gradient_l2": [
+          0.0009095547720789909,
+          0.0009213099256157875,
+          0.0009471565717831254,
+          0.0009148443932645023,
+          0.0014803912490606308
+        ]
+      },
+      "64": {
+        "seconds": [
+          2.6289677000022493,
+          2.9496626000036485,
+          2.6514345000032336,
+          3.0249441000050865
+        ],
+        "peak_bytes": 17501123072,
+        "gradient_l2": [
+          0.0010154785122722387,
+          0.0008940495317801833,
+          0.0009692622115835547,
+          0.0010025686351582408,
+          0.0014541271375492215
+        ]
+      },
+      "96": {
+        "seconds": [
+          4.351939599961042,
+          2.745542299991939,
+          2.578180100012105,
+          2.8104562000371516
+        ],
+        "peak_bytes": 20882696192,
+        "gradient_l2": [
+          0.0012665201211348176,
+          0.0009764204733073711,
+          0.0013416704023256898,
+          0.001250726985745132,
+          0.0014495336217805743
+        ]
+      },
+      "160": {
+        "seconds": [
+          6.187884800019674,
+          2.6491835999768227,
+          2.5780915999785066,
+          2.692142799962312
+        ],
+        "peak_bytes": 29157757952,
+        "gradient_l2": [
+          0.0012027804041281343,
+          0.0010566571727395058,
+          0.001277915551327169,
+          0.001257391064427793,
+          0.001442453940398991
+        ]
+      },
+      "210": {
+        "seconds": [],
+        "peak_bytes": 0,
+        "gradient_l2": [
+          0.001442608772777021
+        ],
+        "resource_limit": "CUDA out of memory"
+      }
+    },
+    "parents_per_second": {
+      "8": 17.255447174923678,
+      "16": 21.0584969244929,
+      "32": 39.4737545139283,
+      "48": 34.98859721640559,
+      "64": 49.9902063828988,
+      "96": 50.39598192809698,
+      "160": 52.42143599447333
+    },
+    "largest_useful_cap": 210,
+    "batch_ids": [
+      [
+        "core30k_30b3ef447b177bd17049dbc3",
+        "core30k_57934bcd3a875c35904fa7ef",
+        "obs_beeedd007a96a8a82ff34a5b",
+        "obs_ae1b77e53644eb0e1246c9f8",
+        "MOD09A1_30d4db328e852ac0147d0a69",
+        "LE07_c291fd0838a08e900fa0b5c2",
+        "obs_8c2bad8a341455aa42cca714",
+        "BigEarthNet-L:S2B_MSIL2A_20180326T112109_72_34",
+        "obs_e87d11e064e1ca086b9f28ab",
+        "MOD09A1_86b6dd5a0e78e09d0a4b17ea",
+        "obs_7860d1f86571537e3b630e91",
+        "FLAIR-HUB S2:D004-2021/AU-S1-3_9-1/69",
+        "MYD09A1_c0abf17e7e33c7fd8b3772e9_1152_2112",
+        "LT05_c1e202e10479bc7ed548396c",
+        "obs_d883f95337df8ae64ef26f28",
+        "core30k_0be00eb18d9ed22d4facfdc5",
+        "BigEarthNet-L:S2A_MSIL2A_20180413T95032_66_6",
+        "FLAIR-HUB S2:D004-2021/NU-S1-23_1-10/71",
+        "core30k_ed0cf4f6d035aae6fc39d55f",
+        "FLAIR-HUB S2:D004-2021/NN-S1-14_6-3/21",
+        "obs_309f885161775fb1389d109c",
+        "FLAIR-HUB S2:D004-2021/UU-S1-19_7-9/50",
+        "MYD09A1_235d65a55227bd88f4cbaa69_2272_1952",
+        "core30k_07de49082c455e77107c8e1c",
+        "obs_7878710bdbab9cda6a43c140",
+        "LE07_e79090c0bff9c3da0e49153a",
+        "FLAIR-HUB S2:D004-2021/AU-S1-3_6-10/48",
+        "obs_9048c7e60786a19a80b284da",
+        "FLAIR-HUB S2:1-16/19",
+        "obs_487a73b0ea6aad57037af7d8",
+        "FLAIR-HUB S2:D004-2021/UN-S1-16_1-9/7",
+        "FLAIR-HUB S2:D004-2021/AU-S1-29_1-9/32"
+      ],
+      [
+        "LT05_23999d8d5557cbd40c65a154",
+        "core30k_85cc3d6c830452d51e53103b",
+        "obs_ddaae064d3532bf403de01d4",
+        "core30k_638966d51fa95d2bb316b550",
+        "FLAIR-HUB S2:D004-2021/UA-S1-6_2-10/14",
+        "BigEarthNet-L:S2B_MSIL2A_20170924T93022_3_47",
+        "obs_1037b7ed034f77bfaef78da6",
+        "obs_cf61731b1dc0f065277571bb_L8",
+        "FLAIR-HUB S2:D004-2021/NF-S1-22_1-12/61",
+        "obs_58c0c1ac3e3d218bd2576bae",
+        "obs_4f8588c034949808ca556f75",
+        "obs_60b265dec9c34ae08c53b498",
+        "FLAIR-HUB S2:2-8/15",
+        "obs_b403c88141bd47a886b5318b",
+        "FLAIR-HUB S2:D004-2021/AU-S1-3_7-4/2",
+        "core30k_1f08d2bf4f8fea978ca93954",
+        "LE07_ce5bee22a97acfc406583d96",
+        "core30k_4afbc68d020876bc6ed2758d",
+        "MYD09A1_74de7408045646cdc7f1d1ee_2016_2336",
+        "obs_a8aa0e4cd8187a51a26124f5",
+        "FLAIR-HUB S2:D004-2021/UU-S1-34_3-11/10",
+        "core30k_2116c6fce2df77370e69d3c9",
+        "FLAIR-HUB S2:D004-2021/UU-S1-30_1-10/23",
+        "FLAIR-HUB S2:D004-2021/UN-S1-18_11-7/71",
+        "MOD09A1_ee6ecd7e23bc94b362c4cab0",
+        "MOD09A1_6ad3ce5cf98ada3dd95405d8",
+        "obs_0654589678b9d3692f417427",
+        "FLAIR-HUB S2:D004-2021/NF-S1-22_2-15/6",
+        "obs_7be71518cf2bc7c588db0f52",
+        "LE07_b768527307a38dded34f5027",
+        "BigEarthNet-L:S2B_MSIL2A_20180525T094029_12_42",
+        "BigEarthNet-S2:S2A_MSIL2A_20170613T101031_N9999_R022_T34VER_88_85"
+      ],
+      [
+        "core30k_7b227fba0fbd9535470657bc",
+        "obs_16cc7806a0533cdbd6c0ae73_L8",
+        "BigEarthNet-L:S2A_MSIL2A_20170701T093031_77_5",
+        "MOD09A1_4c00963649f89da08eb05cad",
+        "core30k_2a118173d2d3c6bb9ae250a5",
+        "FLAIR-HUB S2:D004-2021/FN-S1-17_5-10/10",
+        "core30k_36e4fc4dfe562c6e560edc27",
+        "core30k_674e8ab88d3a2fe297821515",
+        "FLAIR-HUB S2:D004-2021/UF-S1-35_7-10/58",
+        "obs_dbee8fb80621777776c329a4",
+        "LT05_74f5f36ca326d8a8b61bcd43",
+        "BigEarthNet-L:S2A_MSIL2A_20170613T101032_84_77",
+        "obs_6544adfad2b2f67c90ccff5a",
+        "BigEarthNet-L:S2B_MSIL2A_20171206T094349_86_88",
+        "FLAIR-HUB S2:D004-2021/UA-S1-6_6-7/9",
+        "MYD09A1_28a9f6d326f6e9e9d14c6903_1600_1120",
+        "core30k_40234434bd2b316a208bc5f6",
+        "core30k_78dc73658d8e389f1c04ccc1",
+        "FLAIR-HUB S2:D004-2021/FN-S1-11_6-7/54",
+        "LT05_1b7324f4ca4862c401078bd5",
+        "core30k_2bdd15c3c16da472852c1031",
+        "obs_1d254fd41ac2242e02e72478",
+        "core30k_7a58042fefdf4949b704e743",
+        "core30k_fdfb0c72c566f9c76fd1b108",
+        "FLAIR-HUB S2:D004-2021/UN-S1-18_10-7/1",
+        "obs_19e3eb3e856314a95ed1204e",
+        "BigEarthNet-L:S2B_MSIL2A_20170924T093019_84_68",
+        "MYD09A1_282cec6442539ec86427df42_1536_2016",
+        "FLAIR-HUB S2:D004-2021/UN-S1-18_6-7/3",
+        "core30k_2a727b65bec6d69b49af5177",
+        "obs_35d1a8a6fdbd63e2f56cb7e2",
+        "obs_425c84269953b2e58f75f764"
+      ],
+      [
+        "LT05_41e1a363e8569b937ea0b5bd",
+        "BigEarthNet-L:S2A_MSIL2A_20180510T094031_61_82",
+        "core30k_ef26287aed8f3c622a5c4ddd",
+        "obs_3f1b3103cb6ebca521f3fd58",
+        "BigEarthNet-L:S2B_MSIL2A_20170927T94020_54_43",
+        "obs_418649227b467177aa34bb93",
+        "core30k_745f678ffd2db9ec96163ac1",
+        "obs_afe0a6abec6047f0aa7e8e48",
+        "MYD09A1_7ab177c013ed7c21935ee28c_1888_288",
+        "MOD09A1_ba3ddfbb67f88aacf366fd1c",
+        "core30k_61cbf942821b1c8b7bf53630",
+        "core30k_a4c2f1d144767ecd9fbe7078",
+        "LE07_07c2f1d4bc7b285ec68872e7",
+        "FLAIR-HUB S2:D004-2021/UA-S1-28_5-10/10",
+        "BigEarthNet-L:S2B_MSIL2A_20180515T112109_21_75",
+        "MOD09A1_ea923510e3b1f5f6460ff505",
+        "FLAIR-HUB S2:D004-2021/AU-S1-2_9-5/2",
+        "obs_04e840e3e1e11a883939acfd",
+        "LE07_15e7216888ecf7f9ecc4f7f8",
+        "BigEarthNet-L:S2B_MSIL2A_20170924T093019_61_33",
+        "MOD09A1_573844b97107f9d4b3d261cf",
+        "MYD09A1_2288e4113fe7359f318075ca_1696_864",
+        "core30k_d3ba3c4bc6ad2dddc1cf3ad7",
+        "core30k_ee4615cf4790dfa0b574ae5f",
+        "BigEarthNet-L:S2A_MSIL2A_20171002T112111_8_48",
+        "FLAIR-HUB S2:D004-2021/NU-S1-23_5-2/45",
+        "obs_3b86429f406ebd8bf55c1d3b_L8",
+        "core30k_706a0e77d5fea7eb68708615",
+        "obs_e5375f9480cb077ea21b2179",
+        "obs_e8efafcbdd75e302e4abad28",
+        "BigEarthNet-L:S2B_MSIL2A_20170924T093019_90_21",
+        "BigEarthNet-L:S2A_MSIL2A_20170617T113321_17_23"
+      ],
+      [
+        "core30k_a00729993a3cba6f749c2858",
+        "obs_cee74b2ff747097ff3d910e3",
+        "obs_5a4004fdb75cac1a8fabad75",
+        "obs_25f9c0dbabd3303af824ee76",
+        "BigEarthNet-L:S2A_MSIL2A_20171104T095201_38_11",
+        "BigEarthNet-L:S2A_MSIL2A_20170803T094031_71_62",
+        "obs_106ba7b5269f97bf1df7b4cc",
+        "BigEarthNet-L:S2B_MSIL2A_20180515T094029_26_37",
+        "obs_e2f8ad615e30bae973059949",
+        "obs_39d47879d06b534406021b2e",
+        "FLAIR-HUB S2:D004-2021/AU-S1-29_4-1/21",
+        "BigEarthNet-L:S2B_MSIL2A_20180326T112109_27_35"
+      ]
+    ]
+  },
+  "spatial_execution": "padded",
+  "spatial_sweeps": {
+    "padded": {
+      "selected": 160,
+      "representative_replay": {
+        "optimizer_steps": 0,
+        "parents": 140,
+        "training_device": "cuda:1",
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "sampled_device_state": "85 %, 29653 MiB, 32607 MiB",
+        "timings": {
+          "8": {
+            "seconds": [
+              7.855438500002492,
+              7.6955826000194065,
+              8.541745299997274,
+              8.371321499987971
+            ],
+            "peak_bytes": 16349202432,
+            "gradient_l2": []
+          },
+          "16": {
+            "seconds": [
+              6.544480399985332,
+              6.281584499985911,
+              6.913404299993999,
+              6.751815200026613
+            ],
+            "peak_bytes": 16350487040,
+            "gradient_l2": [
+              0.0005309141124598682,
+              0.0005422161193564534,
+              0.0006507216603495181,
+              0.0006614918820559978,
+              0.0010686296736821532
+            ]
+          },
+          "32": {
+            "seconds": [
+              3.472644900029991,
+              3.486392699996941,
+              3.606927999993786,
+              3.7553054000018165
+            ],
+            "peak_bytes": 16359719424,
+            "gradient_l2": [
+              0.0010386612266302109,
+              0.0009120386093854904,
+              0.0008114693919196725,
+              0.000810214492958039,
+              0.0012366159353405237
+            ]
+          },
+          "48": {
+            "seconds": [
+              3.985912299947813,
+              4.016694899997674,
+              3.340430800046306,
+              4.195160700008273
+            ],
+            "peak_bytes": 16370109440,
+            "gradient_l2": [
+              0.0009095547720789909,
+              0.0009213099256157875,
+              0.0009471565717831254,
+              0.0009148443932645023,
+              0.0014803912490606308
+            ]
+          },
+          "64": {
+            "seconds": [
+              2.6289677000022493,
+              2.9496626000036485,
+              2.6514345000032336,
+              3.0249441000050865
+            ],
+            "peak_bytes": 17501123072,
+            "gradient_l2": [
+              0.0010154785122722387,
+              0.0008940495317801833,
+              0.0009692622115835547,
+              0.0010025686351582408,
+              0.0014541271375492215
+            ]
+          },
+          "96": {
+            "seconds": [
+              4.351939599961042,
+              2.745542299991939,
+              2.578180100012105,
+              2.8104562000371516
+            ],
+            "peak_bytes": 20882696192,
+            "gradient_l2": [
+              0.0012665201211348176,
+              0.0009764204733073711,
+              0.0013416704023256898,
+              0.001250726985745132,
+              0.0014495336217805743
+            ]
+          },
+          "160": {
+            "seconds": [
+              6.187884800019674,
+              2.6491835999768227,
+              2.5780915999785066,
+              2.692142799962312
+            ],
+            "peak_bytes": 29157757952,
+            "gradient_l2": [
+              0.0012027804041281343,
+              0.0010566571727395058,
+              0.001277915551327169,
+              0.001257391064427793,
+              0.001442453940398991
+            ]
+          },
+          "210": {
+            "seconds": [],
+            "peak_bytes": 0,
+            "gradient_l2": [
+              0.001442608772777021
+            ],
+            "resource_limit": "CUDA out of memory"
+          }
+        },
+        "parents_per_second": {
+          "8": 17.255447174923678,
+          "16": 21.0584969244929,
+          "32": 39.4737545139283,
+          "48": 34.98859721640559,
+          "64": 49.9902063828988,
+          "96": 50.39598192809698,
+          "160": 52.42143599447333
+        },
+        "largest_useful_cap": 210,
+        "batch_ids": [
+          [
+            "core30k_30b3ef447b177bd17049dbc3",
+            "core30k_57934bcd3a875c35904fa7ef",
+            "obs_beeedd007a96a8a82ff34a5b",
+            "obs_ae1b77e53644eb0e1246c9f8",
+            "MOD09A1_30d4db328e852ac0147d0a69",
+            "LE07_c291fd0838a08e900fa0b5c2",
+            "obs_8c2bad8a341455aa42cca714",
+            "BigEarthNet-L:S2B_MSIL2A_20180326T112109_72_34",
+            "obs_e87d11e064e1ca086b9f28ab",
+            "MOD09A1_86b6dd5a0e78e09d0a4b17ea",
+            "obs_7860d1f86571537e3b630e91",
+            "FLAIR-HUB S2:D004-2021/AU-S1-3_9-1/69",
+            "MYD09A1_c0abf17e7e33c7fd8b3772e9_1152_2112",
+            "LT05_c1e202e10479bc7ed548396c",
+            "obs_d883f95337df8ae64ef26f28",
+            "core30k_0be00eb18d9ed22d4facfdc5",
+            "BigEarthNet-L:S2A_MSIL2A_20180413T95032_66_6",
+            "FLAIR-HUB S2:D004-2021/NU-S1-23_1-10/71",
+            "core30k_ed0cf4f6d035aae6fc39d55f",
+            "FLAIR-HUB S2:D004-2021/NN-S1-14_6-3/21",
+            "obs_309f885161775fb1389d109c",
+            "FLAIR-HUB S2:D004-2021/UU-S1-19_7-9/50",
+            "MYD09A1_235d65a55227bd88f4cbaa69_2272_1952",
+            "core30k_07de49082c455e77107c8e1c",
+            "obs_7878710bdbab9cda6a43c140",
+            "LE07_e79090c0bff9c3da0e49153a",
+            "FLAIR-HUB S2:D004-2021/AU-S1-3_6-10/48",
+            "obs_9048c7e60786a19a80b284da",
+            "FLAIR-HUB S2:1-16/19",
+            "obs_487a73b0ea6aad57037af7d8",
+            "FLAIR-HUB S2:D004-2021/UN-S1-16_1-9/7",
+            "FLAIR-HUB S2:D004-2021/AU-S1-29_1-9/32"
+          ],
+          [
+            "LT05_23999d8d5557cbd40c65a154",
+            "core30k_85cc3d6c830452d51e53103b",
+            "obs_ddaae064d3532bf403de01d4",
+            "core30k_638966d51fa95d2bb316b550",
+            "FLAIR-HUB S2:D004-2021/UA-S1-6_2-10/14",
+            "BigEarthNet-L:S2B_MSIL2A_20170924T93022_3_47",
+            "obs_1037b7ed034f77bfaef78da6",
+            "obs_cf61731b1dc0f065277571bb_L8",
+            "FLAIR-HUB S2:D004-2021/NF-S1-22_1-12/61",
+            "obs_58c0c1ac3e3d218bd2576bae",
+            "obs_4f8588c034949808ca556f75",
+            "obs_60b265dec9c34ae08c53b498",
+            "FLAIR-HUB S2:2-8/15",
+            "obs_b403c88141bd47a886b5318b",
+            "FLAIR-HUB S2:D004-2021/AU-S1-3_7-4/2",
+            "core30k_1f08d2bf4f8fea978ca93954",
+            "LE07_ce5bee22a97acfc406583d96",
+            "core30k_4afbc68d020876bc6ed2758d",
+            "MYD09A1_74de7408045646cdc7f1d1ee_2016_2336",
+            "obs_a8aa0e4cd8187a51a26124f5",
+            "FLAIR-HUB S2:D004-2021/UU-S1-34_3-11/10",
+            "core30k_2116c6fce2df77370e69d3c9",
+            "FLAIR-HUB S2:D004-2021/UU-S1-30_1-10/23",
+            "FLAIR-HUB S2:D004-2021/UN-S1-18_11-7/71",
+            "MOD09A1_ee6ecd7e23bc94b362c4cab0",
+            "MOD09A1_6ad3ce5cf98ada3dd95405d8",
+            "obs_0654589678b9d3692f417427",
+            "FLAIR-HUB S2:D004-2021/NF-S1-22_2-15/6",
+            "obs_7be71518cf2bc7c588db0f52",
+            "LE07_b768527307a38dded34f5027",
+            "BigEarthNet-L:S2B_MSIL2A_20180525T094029_12_42",
+            "BigEarthNet-S2:S2A_MSIL2A_20170613T101031_N9999_R022_T34VER_88_85"
+          ],
+          [
+            "core30k_7b227fba0fbd9535470657bc",
+            "obs_16cc7806a0533cdbd6c0ae73_L8",
+            "BigEarthNet-L:S2A_MSIL2A_20170701T093031_77_5",
+            "MOD09A1_4c00963649f89da08eb05cad",
+            "core30k_2a118173d2d3c6bb9ae250a5",
+            "FLAIR-HUB S2:D004-2021/FN-S1-17_5-10/10",
+            "core30k_36e4fc4dfe562c6e560edc27",
+            "core30k_674e8ab88d3a2fe297821515",
+            "FLAIR-HUB S2:D004-2021/UF-S1-35_7-10/58",
+            "obs_dbee8fb80621777776c329a4",
+            "LT05_74f5f36ca326d8a8b61bcd43",
+            "BigEarthNet-L:S2A_MSIL2A_20170613T101032_84_77",
+            "obs_6544adfad2b2f67c90ccff5a",
+            "BigEarthNet-L:S2B_MSIL2A_20171206T094349_86_88",
+            "FLAIR-HUB S2:D004-2021/UA-S1-6_6-7/9",
+            "MYD09A1_28a9f6d326f6e9e9d14c6903_1600_1120",
+            "core30k_40234434bd2b316a208bc5f6",
+            "core30k_78dc73658d8e389f1c04ccc1",
+            "FLAIR-HUB S2:D004-2021/FN-S1-11_6-7/54",
+            "LT05_1b7324f4ca4862c401078bd5",
+            "core30k_2bdd15c3c16da472852c1031",
+            "obs_1d254fd41ac2242e02e72478",
+            "core30k_7a58042fefdf4949b704e743",
+            "core30k_fdfb0c72c566f9c76fd1b108",
+            "FLAIR-HUB S2:D004-2021/UN-S1-18_10-7/1",
+            "obs_19e3eb3e856314a95ed1204e",
+            "BigEarthNet-L:S2B_MSIL2A_20170924T093019_84_68",
+            "MYD09A1_282cec6442539ec86427df42_1536_2016",
+            "FLAIR-HUB S2:D004-2021/UN-S1-18_6-7/3",
+            "core30k_2a727b65bec6d69b49af5177",
+            "obs_35d1a8a6fdbd63e2f56cb7e2",
+            "obs_425c84269953b2e58f75f764"
+          ],
+          [
+            "LT05_41e1a363e8569b937ea0b5bd",
+            "BigEarthNet-L:S2A_MSIL2A_20180510T094031_61_82",
+            "core30k_ef26287aed8f3c622a5c4ddd",
+            "obs_3f1b3103cb6ebca521f3fd58",
+            "BigEarthNet-L:S2B_MSIL2A_20170927T94020_54_43",
+            "obs_418649227b467177aa34bb93",
+            "core30k_745f678ffd2db9ec96163ac1",
+            "obs_afe0a6abec6047f0aa7e8e48",
+            "MYD09A1_7ab177c013ed7c21935ee28c_1888_288",
+            "MOD09A1_ba3ddfbb67f88aacf366fd1c",
+            "core30k_61cbf942821b1c8b7bf53630",
+            "core30k_a4c2f1d144767ecd9fbe7078",
+            "LE07_07c2f1d4bc7b285ec68872e7",
+            "FLAIR-HUB S2:D004-2021/UA-S1-28_5-10/10",
+            "BigEarthNet-L:S2B_MSIL2A_20180515T112109_21_75",
+            "MOD09A1_ea923510e3b1f5f6460ff505",
+            "FLAIR-HUB S2:D004-2021/AU-S1-2_9-5/2",
+            "obs_04e840e3e1e11a883939acfd",
+            "LE07_15e7216888ecf7f9ecc4f7f8",
+            "BigEarthNet-L:S2B_MSIL2A_20170924T093019_61_33",
+            "MOD09A1_573844b97107f9d4b3d261cf",
+            "MYD09A1_2288e4113fe7359f318075ca_1696_864",
+            "core30k_d3ba3c4bc6ad2dddc1cf3ad7",
+            "core30k_ee4615cf4790dfa0b574ae5f",
+            "BigEarthNet-L:S2A_MSIL2A_20171002T112111_8_48",
+            "FLAIR-HUB S2:D004-2021/NU-S1-23_5-2/45",
+            "obs_3b86429f406ebd8bf55c1d3b_L8",
+            "core30k_706a0e77d5fea7eb68708615",
+            "obs_e5375f9480cb077ea21b2179",
+            "obs_e8efafcbdd75e302e4abad28",
+            "BigEarthNet-L:S2B_MSIL2A_20170924T093019_90_21",
+            "BigEarthNet-L:S2A_MSIL2A_20170617T113321_17_23"
+          ],
+          [
+            "core30k_a00729993a3cba6f749c2858",
+            "obs_cee74b2ff747097ff3d910e3",
+            "obs_5a4004fdb75cac1a8fabad75",
+            "obs_25f9c0dbabd3303af824ee76",
+            "BigEarthNet-L:S2A_MSIL2A_20171104T095201_38_11",
+            "BigEarthNet-L:S2A_MSIL2A_20170803T094031_71_62",
+            "obs_106ba7b5269f97bf1df7b4cc",
+            "BigEarthNet-L:S2B_MSIL2A_20180515T094029_26_37",
+            "obs_e2f8ad615e30bae973059949",
+            "obs_39d47879d06b534406021b2e",
+            "FLAIR-HUB S2:D004-2021/AU-S1-29_4-1/21",
+            "BigEarthNet-L:S2B_MSIL2A_20180326T112109_27_35"
+          ]
+        ]
+      }
+    },
+    "compact": {
+      "selected": 160,
+      "representative_replay": {
+        "optimizer_steps": 0,
+        "parents": 140,
+        "training_device": "cuda:1",
+        "gpu": "NVIDIA GeForce RTX 5090",
+        "sampled_device_state": "100 %, 31839 MiB, 32607 MiB",
+        "timings": {
+          "8": {
+            "seconds": [
+              16.587338500015903,
+              16.531884099997114,
+              16.470526000019163,
+              16.531468399974983
+            ],
+            "peak_bytes": 15243761152,
+            "gradient_l2": []
+          },
+          "16": {
+            "seconds": [
+              15.005761100037489,
+              14.71735080005601,
+              14.956353200017475,
+              14.52870119997533
+            ],
+            "peak_bytes": 15239809536,
+            "gradient_l2": [
+              0.0005468906601890922,
+              0.0005777404876425862,
+              0.0006834688247181475,
+              0.0006385218584910035,
+              0.001114425016567111
+            ]
+          },
+          "32": {
+            "seconds": [
+              11.158814900030848,
+              10.48985630000243,
+              10.358918199955951,
+              10.116805300000124
+            ],
+            "peak_bytes": 13497997312,
+            "gradient_l2": [
+              0.001047637197189033,
+              0.0008547421894036233,
+              0.0008121997816488147,
+              0.0007945310208015144,
+              0.0012787340674549341
+            ]
+          },
+          "48": {
+            "seconds": [
+              9.833002800005488,
+              10.682106599968392,
+              9.768791799957398,
+              9.589479299960658
+            ],
+            "peak_bytes": 14968812544,
+            "gradient_l2": [
+              0.0009632543078623712,
+              0.0009205957758240402,
+              0.000964741688221693,
+              0.0008628916111774743,
+              0.0015138667076826096
+            ]
+          },
+          "64": {
+            "seconds": [
+              8.833148999954574,
+              9.101231699984055,
+              8.796978199970908,
+              8.862835099978838
+            ],
+            "peak_bytes": 17503073280,
+            "gradient_l2": [
+              0.0009995594155043364,
+              0.0009050192311406136,
+              0.0009512147516943514,
+              0.0009499505395069718,
+              0.0014985573943704367
+            ]
+          },
+          "96": {
+            "seconds": [
+              7.905033999995794,
+              8.031246200029273,
+              7.884324499987997,
+              8.442304500029422
+            ],
+            "peak_bytes": 20883026944,
+            "gradient_l2": [
+              0.0013014802243560553,
+              0.0009664694080129266,
+              0.001242303173057735,
+              0.0012130590621381998,
+              0.001474858494475484
+            ]
+          },
+          "160": {
+            "seconds": [
+              7.644481000024825,
+              7.673762999998871,
+              7.585646899999119,
+              7.4944057000102475
+            ],
+            "peak_bytes": 29159114240,
+            "gradient_l2": [
+              0.0012012888910248876,
+              0.001029851147904992,
+              0.001265576109290123,
+              0.0012618008768185973,
+              0.0015011134091764688
+            ]
+          },
+          "210": {
+            "seconds": [],
+            "peak_bytes": 0,
+            "gradient_l2": [
+              0.0014563114382326603
+            ],
+            "resource_limit": "CUDA out of memory"
+          }
+        },
+        "parents_per_second": {
+          "8": 8.46859071536186,
+          "16": 9.435963909301872,
+          "32": 13.430045972273284,
+          "48": 14.284406388001338,
+          "64": 15.822799027099805,
+          "96": 17.569972194612866,
+          "160": 18.38461251527374
+        },
+        "largest_useful_cap": 210,
+        "batch_ids": [
+          [
+            "core30k_30b3ef447b177bd17049dbc3",
+            "core30k_57934bcd3a875c35904fa7ef",
+            "obs_beeedd007a96a8a82ff34a5b",
+            "obs_ae1b77e53644eb0e1246c9f8",
+            "MOD09A1_30d4db328e852ac0147d0a69",
+            "LE07_c291fd0838a08e900fa0b5c2",
+            "obs_8c2bad8a341455aa42cca714",
+            "BigEarthNet-L:S2B_MSIL2A_20180326T112109_72_34",
+            "obs_e87d11e064e1ca086b9f28ab",
+            "MOD09A1_86b6dd5a0e78e09d0a4b17ea",
+            "obs_7860d1f86571537e3b630e91",
+            "FLAIR-HUB S2:D004-2021/AU-S1-3_9-1/69",
+            "MYD09A1_c0abf17e7e33c7fd8b3772e9_1152_2112",
+            "LT05_c1e202e10479bc7ed548396c",
+            "obs_d883f95337df8ae64ef26f28",
+            "core30k_0be00eb18d9ed22d4facfdc5",
+            "BigEarthNet-L:S2A_MSIL2A_20180413T95032_66_6",
+            "FLAIR-HUB S2:D004-2021/NU-S1-23_1-10/71",
+            "core30k_ed0cf4f6d035aae6fc39d55f",
+            "FLAIR-HUB S2:D004-2021/NN-S1-14_6-3/21",
+            "obs_309f885161775fb1389d109c",
+            "FLAIR-HUB S2:D004-2021/UU-S1-19_7-9/50",
+            "MYD09A1_235d65a55227bd88f4cbaa69_2272_1952",
+            "core30k_07de49082c455e77107c8e1c",
+            "obs_7878710bdbab9cda6a43c140",
+            "LE07_e79090c0bff9c3da0e49153a",
+            "FLAIR-HUB S2:D004-2021/AU-S1-3_6-10/48",
+            "obs_9048c7e60786a19a80b284da",
+            "FLAIR-HUB S2:1-16/19",
+            "obs_487a73b0ea6aad57037af7d8",
+            "FLAIR-HUB S2:D004-2021/UN-S1-16_1-9/7",
+            "FLAIR-HUB S2:D004-2021/AU-S1-29_1-9/32"
+          ],
+          [
+            "LT05_23999d8d5557cbd40c65a154",
+            "core30k_85cc3d6c830452d51e53103b",
+            "obs_ddaae064d3532bf403de01d4",
+            "core30k_638966d51fa95d2bb316b550",
+            "FLAIR-HUB S2:D004-2021/UA-S1-6_2-10/14",
+            "BigEarthNet-L:S2B_MSIL2A_20170924T93022_3_47",
+            "obs_1037b7ed034f77bfaef78da6",
+            "obs_cf61731b1dc0f065277571bb_L8",
+            "FLAIR-HUB S2:D004-2021/NF-S1-22_1-12/61",
+            "obs_58c0c1ac3e3d218bd2576bae",
+            "obs_4f8588c034949808ca556f75",
+            "obs_60b265dec9c34ae08c53b498",
+            "FLAIR-HUB S2:2-8/15",
+            "obs_b403c88141bd47a886b5318b",
+            "FLAIR-HUB S2:D004-2021/AU-S1-3_7-4/2",
+            "core30k_1f08d2bf4f8fea978ca93954",
+            "LE07_ce5bee22a97acfc406583d96",
+            "core30k_4afbc68d020876bc6ed2758d",
+            "MYD09A1_74de7408045646cdc7f1d1ee_2016_2336",
+            "obs_a8aa0e4cd8187a51a26124f5",
+            "FLAIR-HUB S2:D004-2021/UU-S1-34_3-11/10",
+            "core30k_2116c6fce2df77370e69d3c9",
+            "FLAIR-HUB S2:D004-2021/UU-S1-30_1-10/23",
+            "FLAIR-HUB S2:D004-2021/UN-S1-18_11-7/71",
+            "MOD09A1_ee6ecd7e23bc94b362c4cab0",
+            "MOD09A1_6ad3ce5cf98ada3dd95405d8",
+            "obs_0654589678b9d3692f417427",
+            "FLAIR-HUB S2:D004-2021/NF-S1-22_2-15/6",
+            "obs_7be71518cf2bc7c588db0f52",
+            "LE07_b768527307a38dded34f5027",
+            "BigEarthNet-L:S2B_MSIL2A_20180525T094029_12_42",
+            "BigEarthNet-S2:S2A_MSIL2A_20170613T101031_N9999_R022_T34VER_88_85"
+          ],
+          [
+            "core30k_7b227fba0fbd9535470657bc",
+            "obs_16cc7806a0533cdbd6c0ae73_L8",
+            "BigEarthNet-L:S2A_MSIL2A_20170701T093031_77_5",
+            "MOD09A1_4c00963649f89da08eb05cad",
+            "core30k_2a118173d2d3c6bb9ae250a5",
+            "FLAIR-HUB S2:D004-2021/FN-S1-17_5-10/10",
+            "core30k_36e4fc4dfe562c6e560edc27",
+            "core30k_674e8ab88d3a2fe297821515",
+            "FLAIR-HUB S2:D004-2021/UF-S1-35_7-10/58",
+            "obs_dbee8fb80621777776c329a4",
+            "LT05_74f5f36ca326d8a8b61bcd43",
+            "BigEarthNet-L:S2A_MSIL2A_20170613T101032_84_77",
+            "obs_6544adfad2b2f67c90ccff5a",
+            "BigEarthNet-L:S2B_MSIL2A_20171206T094349_86_88",
+            "FLAIR-HUB S2:D004-2021/UA-S1-6_6-7/9",
+            "MYD09A1_28a9f6d326f6e9e9d14c6903_1600_1120",
+            "core30k_40234434bd2b316a208bc5f6",
+            "core30k_78dc73658d8e389f1c04ccc1",
+            "FLAIR-HUB S2:D004-2021/FN-S1-11_6-7/54",
+            "LT05_1b7324f4ca4862c401078bd5",
+            "core30k_2bdd15c3c16da472852c1031",
+            "obs_1d254fd41ac2242e02e72478",
+            "core30k_7a58042fefdf4949b704e743",
+            "core30k_fdfb0c72c566f9c76fd1b108",
+            "FLAIR-HUB S2:D004-2021/UN-S1-18_10-7/1",
+            "obs_19e3eb3e856314a95ed1204e",
+            "BigEarthNet-L:S2B_MSIL2A_20170924T093019_84_68",
+            "MYD09A1_282cec6442539ec86427df42_1536_2016",
+            "FLAIR-HUB S2:D004-2021/UN-S1-18_6-7/3",
+            "core30k_2a727b65bec6d69b49af5177",
+            "obs_35d1a8a6fdbd63e2f56cb7e2",
+            "obs_425c84269953b2e58f75f764"
+          ],
+          [
+            "LT05_41e1a363e8569b937ea0b5bd",
+            "BigEarthNet-L:S2A_MSIL2A_20180510T094031_61_82",
+            "core30k_ef26287aed8f3c622a5c4ddd",
+            "obs_3f1b3103cb6ebca521f3fd58",
+            "BigEarthNet-L:S2B_MSIL2A_20170927T94020_54_43",
+            "obs_418649227b467177aa34bb93",
+            "core30k_745f678ffd2db9ec96163ac1",
+            "obs_afe0a6abec6047f0aa7e8e48",
+            "MYD09A1_7ab177c013ed7c21935ee28c_1888_288",
+            "MOD09A1_ba3ddfbb67f88aacf366fd1c",
+            "core30k_61cbf942821b1c8b7bf53630",
+            "core30k_a4c2f1d144767ecd9fbe7078",
+            "LE07_07c2f1d4bc7b285ec68872e7",
+            "FLAIR-HUB S2:D004-2021/UA-S1-28_5-10/10",
+            "BigEarthNet-L:S2B_MSIL2A_20180515T112109_21_75",
+            "MOD09A1_ea923510e3b1f5f6460ff505",
+            "FLAIR-HUB S2:D004-2021/AU-S1-2_9-5/2",
+            "obs_04e840e3e1e11a883939acfd",
+            "LE07_15e7216888ecf7f9ecc4f7f8",
+            "BigEarthNet-L:S2B_MSIL2A_20170924T093019_61_33",
+            "MOD09A1_573844b97107f9d4b3d261cf",
+            "MYD09A1_2288e4113fe7359f318075ca_1696_864",
+            "core30k_d3ba3c4bc6ad2dddc1cf3ad7",
+            "core30k_ee4615cf4790dfa0b574ae5f",
+            "BigEarthNet-L:S2A_MSIL2A_20171002T112111_8_48",
+            "FLAIR-HUB S2:D004-2021/NU-S1-23_5-2/45",
+            "obs_3b86429f406ebd8bf55c1d3b_L8",
+            "core30k_706a0e77d5fea7eb68708615",
+            "obs_e5375f9480cb077ea21b2179",
+            "obs_e8efafcbdd75e302e4abad28",
+            "BigEarthNet-L:S2B_MSIL2A_20170924T093019_90_21",
+            "BigEarthNet-L:S2A_MSIL2A_20170617T113321_17_23"
+          ],
+          [
+            "core30k_a00729993a3cba6f749c2858",
+            "obs_cee74b2ff747097ff3d910e3",
+            "obs_5a4004fdb75cac1a8fabad75",
+            "obs_25f9c0dbabd3303af824ee76",
+            "BigEarthNet-L:S2A_MSIL2A_20171104T095201_38_11",
+            "BigEarthNet-L:S2A_MSIL2A_20170803T094031_71_62",
+            "obs_106ba7b5269f97bf1df7b4cc",
+            "BigEarthNet-L:S2B_MSIL2A_20180515T094029_26_37",
+            "obs_e2f8ad615e30bae973059949",
+            "obs_39d47879d06b534406021b2e",
+            "FLAIR-HUB S2:D004-2021/AU-S1-29_4-1/21",
+            "BigEarthNet-L:S2B_MSIL2A_20180326T112109_27_35"
+          ]
+        ]
+      }
+    }
+  },
+  "full_cache": {
+    "selected": "original",
+    "promoted_parents": 0
+  },
+  "preflight_seconds": 574.0251932000392
+}

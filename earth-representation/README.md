@@ -1,254 +1,183 @@
-# Cross Satellite Representation
+# 跨卫星地表表征
 
-[PD-HERE · QA40 结果：六组子集排名、全量进度、曲线与多卫星重建图](reports/pd_here_s60/qa40_20261126/README.md)
+真实地表的光谱响应随波长变化，卫星按各自的波段响应和空间足迹采样。项目希望用一个共享 Encoder，根据观测值和源仪器物理条件反推出部分地表共同特征与观测特有信息。路线是先以 A 空间遮盖和 B1 整波段遮盖学习同源空间、波段关系，再用跨卫星配对学习共同表达，并用目标仪器条件检验跨星预测。当前登记模型处于光学 A 阶段。正式基线以 `versions.json` 的 `current_baseline` 为准：逐波段描述器生成 8×8 Patch 投影，两轮跨波段与冻结 DINOv2 空间交互，Decoder 保留波段轴，像元头六组相加。[设计与代码入口](docs/DESIGN.md) · [版本登记](configs/pd_here_s60/versions.json)
 
+当前 QA40 全量为 **30,000 TRAIN／811 VAL**，嵌套子集为 **3,500 TRAIN／408 VAL**。每个输入波段在原生网格的 QA 有效比例至少为 40%。子集默认从头训练 80 轮、seed17、A25%。[成员、遮盖与评价口径](docs/DATA.md)
 
-跨卫星地表表征子项目：共享光谱输入、自监督表征、原生网格编码与目标条件预测。
+首批六组 QA40 子集对照中，浅版 Swin-L 兼顾重建、独立足迹边缘与用时，完整版按最低验证 A MSE 晋级，全量任务由用户暂停于 0/300 轮。后来完成的随机可训练四尺度全图模型取得更低的子集最佳 A MSE（0.00028382），末轮回升到 0.00046437。16×16 单尺度另按共同隐藏像元与 8×8 基线配对评价。正式架构、当时的晋级决定、后续子集成绩可分别追溯。[首批六组选型](training-runs/pd_here/full300_qa40_vit_and_subset_winner_seed17/selection.json) · [后续两组比较及完整重建](docs/RESULTS.md#qa40-子集的两个后续对照) · [全量实验交接](docs/AGENT_ROLES.md#当前实验交接)
 
-## PD-HERE V1
+**A 与 B1 默认分两阶段训练。** 先完成 A25%，取 A 验证 MSE 最低轮的模型权重，再以新的 AdamW 联合训练 A 95%＋B1 5%。已有两阶段联合训练结果来自合并解码版本。保留波段轴基线的已训参考权重来自 A25%。[训练协议与架构登记](configs/pd_here_s60/versions.json) · [两种初始化对照](docs/RESULTS.md#a-95b1-5-的初始化对照)
 
-PD-HERE 是一个纯光学 Encoder，使用物理条件化双分支、三级 Group-Swin 和原生坐标 Decoder。A 空间遮盖与 B1 整波段遮盖共享网络。P0–P5 已完成工程验收。正式训练及锁定 TEST 评价按单独预算执行。
+## 基线演进轨迹
 
-在 `earth-representation` 使用下述 Python 环境。`prepare` 读取本地 `research_dataset_v2` 冻结发布及已定标影像缓存。历史复算另需本地 Patch Latent 冻结运行。
+各阶段均有独立的模型身份。下表均为 A25%、seed17、50 轮。前四行使用 2,000 TRAIN／272 VAL，后两行是同一 QA40 子集上的直接对照（3,500 TRAIN／408 VAL）。
 
-```powershell
-python scripts/run_pd_here.py --help
-python -c "import ssl, sys, pytest; sys.path.insert(0, 'src'); raise SystemExit(pytest.main(['-q', 'tests/encoder_v4']))"
-python scripts/run_pd_here.py --out outputs/encoder_v4/my_pd_here_run prepare
-```
+| 阶段 | 相对前一阶段的结构变化 | 代表数据 | 最佳轮 | 最佳验证 MSE | 记录 |
+|---|---|---|---:|---:|---|
+| 基线 | 各波段共享 64→64 Patch 投影，两轮跨波段与同波段空间交互。 | 原数据版 | 44 | 0.00149997 | 权重（本地 `training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17/token_A/best.pt`） · Viewer（本地 `training-runs/pd_here/viewer_archive/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17/run.json`） |
+| 新基线 | 每个波段独立生成 Patch 投影矩阵，关系描述器生成融合权重。 | 原数据版 | 50 | 0.00115796 | 权重（本地 `training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256/token_A/best.pt`） · Viewer（本地 `training-runs/pd_here/viewer_archive/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256/run.json`） |
+| 新基线-冻结空间头 | 同波段空间层换为官方 DINOv2 第 1、2 块并冻结，跨波段层继续训练。 | 补充物理信息版 | 32 | 0.00110468 | 权重（本地 `training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1/token_A/best.pt`） · Viewer（本地 `training-runs/pd_here/viewer_patch8_spectral_spatial_mae/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1/run.json`） |
+| 新基线-冻结空间头-双头相加 | 保留冻结空间层，将像元头换成两个 384→64 线性头，逐像元相加。 | 补充物理信息版 | 50 | 0.00115311 | 权重（本地 `training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1/token_A/best.pt`） · Viewer（本地 `training-runs/pd_here/viewer_archive/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1/run.json`） |
+| 冻结空间层－六组相加 | 合并波段后空间解码，像元头扩至 384 输出。 | 多卫星 QA40 | 46 | 0.00053848 | 权重（本地 `training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40/token_A/best.pt`） |
+| **保留波段轴（正式）** | 每个波段各自回填；Decoder 先沿空间、再沿波段计算。 | 多卫星 QA40 | 50 | 0.00039872 | 权重（本地 `training-runs/pd_here/band_axis_six_subset3500_ep50_seed17_qa40/token_A/best.pt`） · Viewer（本地 `training-runs/pd_here/viewer_patch8_spectral_spatial_mae/band_axis_six_subset3500_ep50_seed17_qa40/run.json`） |
 
-其余入口包括 `capacity`、`recovery`、`fit A`、`fit B1`、`fit joint`、`evaluate` 和 `reference`。短程入口每次最多 200 步，默认使用单卡 FP32。
+## 当前 PD-HERE 基线
 
-[验收报告](reports/pd_here_v1/acceptance.json) · [短程拟合](reports/pd_here_v1/short_fit.json) · [P6 预算提案](reports/pd_here_v1/formal_budget.json)
-
-## 环境
-
-使用已有Python 3.12环境 `../landslide-seg/.venv-use-independent`。复用已安装的PyTorch、NumPy、SciPy、rasterio、h5py、matplotlib和pytest；具体实验环境以冻结发布记录为准。本地凭证放.env，不提交版本库。
-
-## 目录结构
-
-```text
-earth-representation/
-├─ src/                 模型与数据实现
-│  ├─ models/           共享CNN与视觉模型
-│  ├─ observation_model/  Encoder V1、V2
-│  └─ encoder_v3/       Encoder V3，含latent_response
-├─ configs/             配置与旧USE运行依赖索引
-├─ scripts/             启动、数据制备、评价与查看器入口
-├─ tests/               单元与工程回归测试
-├─ data/                raw、optical、processed、physics、manifests
-├─ weights/             模型权重，不入代码版本库
-├─ outputs/             运行、评价、报告和历史来源
-├─ vendor/              上游实现
-├─ docs/                DESIGN、RESULTS、DATA、AGENT_ROLES及配图
-└─ pyproject.toml       测试配置
-```
-
-`outputs`保存实验ID、配置、曲线、评价、验收及冻结发布；历史报告与文档来源分别集中在reports、documentation。数据目录中的原始观测和处理缓存分开，不按模型代数重复解释数据。
-
-## 运行入口
-
-在本目录、已激活的项目环境中运行：
+**新基线｜逐波段描述器－冻结空间基线块×2－保留波段轴解码（六组相加）－A25%**。每个波段用自身六项物理字段生成 Patch 投影；Encoder 两轮跨波段与冻结 DINOv2 同波段空间交互；Decoder 保留波段轴，逐波段输出 8×8 像元。架构身份以 `versions.json` 的 `current_baseline` 为准。[前向与形状](docs/DESIGN.md) · [同预算结果](docs/RESULTS.md)
 
 ```powershell
-python scripts/run_module.py encoder_v3.gates --help
-python -m pytest --collect-only -q
-python -m pytest -q
+python scripts/run_pd_here_with_contract.py scripts/train_pd_here_token_mae.py 2 auto --multisat --s2-spatial --v4-descriptor --gain-mode band192-hidden256 --descriptor-trial frozen-dinov2 --sum-six --native-qa40 --band-axis
 ```
 
-训练必须使用对应方案的实际配置、冻结成员和用户授权；上面的命令不启动正式训练。查看已有训练页面可运行 `scripts/viewer/open_training_viewer.ps1`。
+**多卫星新实验使用多卫星补充物理信息版**（`multisat_s2_spatial_v1`）。此前 2,000 景及 10,099 景实验使用 `s2_spatial_v1`。在同版内比较模型，复现历史与元数据消融时明确使用原版。两版各完成 300 轮，补充版末轮总体 MSE 低 19.7%，原版最佳权重的独立足迹边界梯度相关更高。[两版全量对照](docs/RESULTS.md#原数据版与补充物理信息版的全量-a-对照)
 
-旧USE实现仍复用滑坡工程的运行包，具体依赖在 `configs/legacy_runtime_inventory.json`。旧模块和数据路径由兼容目录映射到当前实际位置，不复制第二份源码或数据；新开发使用本页展示的目录。工作树源码路径调整后须重新预检，不能把旧冻结发布验收直接用于修改后的源码。
+原数据版全量 A 重训沿用 10,099 TRAIN／273 VAL、seed17 和 300 轮。复现命令为 `python scripts/run_pd_here_with_contract.py scripts/train_pd_here_token_mae.py 2 auto --full300 --v4-descriptor --gain-mode band192-hidden256`。运行目录（本地 `training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_band192-hidden256`） · Viewer 数据集登记（本地 `configs/pd_here_s60/viewer_datasets.json`）
 
-## 文档入口
+[结论与设计决策](docs/RESULTS.md#结论与设计决策) 按设计问题汇总比较条件、实测结果、解释和后续用法。标准 ViT-S/8 是全量重建对照。
 
-简洁Decoder已完成实现与质量/加速门禁：[机制与L9原因](docs/DESIGN.md#简洁原生残差decoder)、[工程结果](docs/RESULTS.md#简洁decoder与l9排查)、[实施顺序](docs/V3-H_IMPLEMENTATION_PLAN.md#26-简洁decoder实施与30轮训练)。新配置config_v3_h_simple_decoder_v1.json保留原物理Encoder，7316参数读出头，恢复EnMAP，随机初始化A-only双卡30 Epoch/6990更新、预热50步。正式状态以release_simple_decoder_v1/formal_run为准；工程权重丢弃，旧运行不恢复。 新Run `465f4c87dc6c4882a740517b7a270a56`已RUNNING；[启动核验](outputs/encoder_v3/hierarchical/release_simple_decoder_v1/training_started.json)与[实时状态](outputs/encoder_v3/hierarchical/release_simple_decoder_v1/formal_run/status.json)可追溯，初始完整VAL .14418921195来自零残差IDW基线。
-
-- [项目方案与设计](docs/DESIGN.md)：研究目的、代际演变和模型思路。
-- [正式研究结果](docs/RESULTS.md)：完整比较及各方案解释。
-- [数据资源与输入](docs/DATA.md)：来源、数量、配置和图示。
-- [Agent职责](docs/AGENT_ROLES.md)：维护范围、交接和执行约束。
-- [V3-H架构设计](docs/V3-H_DESIGN.md)：Encoder V3下一阶段的几何驱动三尺度、both / neighbor / parallel及信息权限。
-- [V3-H实施计划](docs/V3-H_IMPLEMENTATION_PLAN.md)：P0–P8依赖、Agent任务、门禁及设计—代码追踪矩阵；独立hierarchical实现正在完成训练前门禁。
-
-## V3-H-R 修订版
-
-原生逐通道 Fine 经 Middle 双路径逐级读取到 Regional 和固定 Global Latents。独立 A/B1 工程实现、配置与验证入口见 [修订设计](docs/V3-H_REVISED_DESIGN.md) 和 [实施与验收](docs/V3-H_REVISED_IMPLEMENTATION_PLAN.md)。[效率复审](outputs/encoder_v3/hierarchical_revised/efficiency_v2/AUDIT.md)区分数值等价修复、真实吞吐与计算量；效率限制保留在报告中。用户已确认[独立正式配置](configs/config_v3_h_revised_formal_epoch1.json)：逐像元基线、A+B1等权、单卡FP32、batch32、1 Epoch；[当前状态](outputs/encoder_v3/hierarchical_revised/formal_epoch1_v1/formal_run/status.json)。用户因耗时过长要求暂停：本轮已STOPPED于42/233次更新，完成1344/7442观测，耗时25.12分钟，尚未完成整轮或训练后完整VAL；检查点保留。原条件续训10轮安排同时暂停，不自动恢复。共享粗尺度候选未采用。
-
-## V3-H独立实现与工程检查
-
-新代码为`src/encoder_v3/hierarchical`，显式L和原生GSD驱动三尺度分区；配置为`configs/config_v3_h_mae_v1.json`。旧shared_mae源码、冻结发布与历史权重不变。
+复现补充元数据版的执行测速和 A＋B1 子集对照时，在项目目录使用项目 Python 运行下列入口。第一条生成同卡候选测速；第二条按完整训练与验证清单重放旧、新配置，各两遍，优化器零更新。后两条训练联合组并复评。
 
 ```powershell
-python -I scripts/run_v3_h.py check --config configs/config_v3_h_mae_v1.json --mode samples --output outputs/encoder_v3/hierarchical/engineering/新的样本检查目录
+python scripts/run_pd_here_with_contract.py scripts/benchmark_pd_here_enriched_full.py auto
+python scripts/run_pd_here_with_contract.py scripts/benchmark_pd_here_enriched_full.py auto --epoch-comparison
+python scripts/run_pd_here_with_contract.py scripts/train_pd_here_b1_transfer.py band192 auto --joint
+python scripts/run_pd_here_with_contract.py scripts/report_pd_here_joint_transfer.py auto
 ```
 
-`samples/capacity/batch`只做真实前后向、不更新参数；`stability`进行8次独立工程更新并核验保存恢复，不记作正式Epoch。入口预载标准库ssl，避免旧`src/ssl`包遮蔽标准库。测试使用已激活项目环境：
+**前代合并解码基线**逐波段生成 Patch 权重，由关系描述器生成融合权重。 六项物理属性各编码为 32 维。每个波段独立使用 192→256→GELU→4096 生成 64×64 矩阵，并用 192→64 生成偏置，供本波段所有 Patch 共用。编码后，在同一位置用关系描述器生成的 384 维系数沿波段轴融合。[版本登记](configs/pd_here_s60/versions.json) · [Patch 权重的生成方式与选型](docs/DESIGN.md#1922564096-分别来自哪里) · [实测结果](docs/RESULTS.md)
+
+| 架构 | Patch 投影 | 已有训练 |
+|---|---|---|
+| 新基线-冻结空间头 | 独立波段描述器，冻结两处同波段空间块 | 补充版子集 50 轮，最佳 0.00110468 |
+| 前代可训练空间层基线 `band192-hidden256` | 独立波段、256 维隐藏层、逐波段偏置 | 原数据子集 50 轮，最佳 0.00115796；原数据全量 300 轮，最佳 0.00043950；补充元数据全量 300 轮，最佳 0.00043340 |
+| 上一版 `direct` | 整景关系描述码生成矩阵、共享偏置 | 子集 50 轮、全量 300 轮 |
+| 早期共享投影 | 各波段共用同一矩阵和偏置 | 子集 50 轮、全量 300 轮 |
+
+前代可训练空间层在补充物理信息版的 50 轮复现在以下历史子集命令末尾加 `--s2-spatial`，启动器会独立登记新运行。原数据子集复现用 `scripts/run_pd_here_with_contract.py scripts/train_pd_here_token_mae.py 2 auto --v4-descriptor --gain-mode band192-hidden256`。与前代模型同掩码复评用 `scripts/report_pd_here_token_contrast.py band192-hidden256 cuda:1`。多卫星固定预测图用 `scripts/render_pd_here_satellite_predictions.py cuda:1`；每个验证传感器与产品组合各留一景。子集卫星图 1（本地 `training-runs/pd_here/patch8_tokenMAE25_band192_comparison_seed17/satellites_1.png`） · 图 2（本地 `training-runs/pd_here/patch8_tokenMAE25_band192_comparison_seed17/satellites_2.png`） · [数据覆盖](docs/DATA.md)
+
+前代可训练空间层基线已完成补充物理信息版全量 A25% 训练（10,099 TRAIN／273 VAL、seed17、300 轮）。第 110 轮最佳验证 MSE 为 0.00043340，末轮为 0.00077120。逐轮记录（本地 `training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1/token_A/history.json`） · 同卡预检与测速（本地 `training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1/token_A/preflight.json`）
+
+组合和配权子集的训练及同景复评入口如下。原版 2×2 组合沿用原三项对照；在补充版复现时，为频率训练与组合复评命令加 `--s2-spatial`，四组使用同一目录。配权入口直接读取补充版全量 A 最佳权重。
 
 ```powershell
-python -I -c "import ssl,pytest;raise SystemExit(pytest.main(['tests/encoder_v3/hierarchical','tests/encoder_v3/shared_mae','-o','pythonpath=src','-q']))"
+python scripts/run_pd_here_with_contract.py scripts/train_pd_here_frequency_pair.py auto --frozen-scale-single
+python scripts/run_pd_here_with_contract.py scripts/report_pd_here_combined_trials.py auto
+python scripts/run_pd_here_with_contract.py scripts/train_pd_here_b1_transfer.py band192 auto --gradient-ratio
+python scripts/run_pd_here_with_contract.py scripts/report_pd_here_combined_trials.py auto --weighted
 ```
 
-`train`必须提供绑定架构/代码/配置/冻结成员的authorization与readiness。单卡加速段在完成208次更新后、计算209批时CUDA非法访存退出；该Run `cd7c5ee4fa22441c844bfb93586c1d2b`及last200/best175保留。用户再次要求开始训练并优先可用双卡；新配置为`configs/config_v3_h_dual_v1.json`，双卡门禁通过后从200步在`outputs/encoder_v3/hierarchical/release_mae_dual_v1`新身份恢复，来源谱系与重放记录保留。总数据覆盖仍为10 Epoch/2330个逻辑批次，201—208的8次重放成本在durable spent_updates中另计，不能抹去已执行成本。新[实时状态](outputs/encoder_v3/hierarchical/release_mae_dual_v1/formal_run/status.json)及[更新记录](outputs/encoder_v3/hierarchical/release_mae_dual_v1/formal_run/updates.jsonl)为准，Hybrid未开启。
+**已确认的子集训练改进**是在正式架构上增加块内邻接差值监督。[同预算结果](docs/RESULTS.md#冻结空间头与隐藏块内邻接差值监督)
 
-双卡采用单进程、两副本、独立数据读取缓存和几何缓存：一个原始Batch32按原生像元估算分工，每卡损失除实际全局观测数，梯度相加后由主卡统一clip/AdamW/scheduler/EMA一次并广播；尾批仍18。无需NCCL或未经同步的多进程。50项CPU测试、真实201/209批单/双卡损失与梯度、两大原生观测同时容量及双卡完整下一步恢复通过；短段中位加速约1.94倍，证据`performance/dual_gate_v1`。当前正式执行沿用`CUDA_LAUNCH_BLOCKING=1`及确定性FP32、每批保存；此前异步非法访存根因未确定，同步重放PASS不能证明异步缺陷已消失。
+隐藏块接缝实验已完成，接缝 MSE 下降 53.9%，独立足迹梯度相关下降 0.00597，保留块内差值配方。[配对结果](docs/RESULTS.md#相邻隐藏块接缝监督的增量对照)
 
-旧A/B1实验已按用户要求安全暂停：STOPPED1312，约5.632 Epoch，spent_updates1320含8次重放；last保存1312，best为932步/第4轮末，完整383VAL=0.4444412768。Viewer Run ID为`3666b4153ea5457697c9b3188e8b5958`，不自动续训或开启Hybrid。冻结源码提交`8372d7aabf9ec25af35181fda1bb90a2689cca95`，runtime内170个依赖文件不变。只读最佳权重图集见[重建可视化](outputs/encoder_v3/hierarchical/reconstruction_best_v2/index.html)及[结果说明](docs/RESULTS.md#encoder-v3-h-层次化mae暂停实验)；脚本`scripts/visualize_v3_h.py`独立导入冻结运行，不改模型或权重。
+接缝实验用 `--seam-supervision` 同时启用块内和接缝两项，配对复评用 `scripts/run_pd_here_with_contract.py scripts/report_pd_here_combined_trials.py auto --s2-spatial --patch-seams`。
 
-用户随后选择随机初始化、A-only独立10 Epoch，配置`configs/config_v3_h_a_only_v1.json`为A=1/B1=0、JEPA=0，旧A/B1保持暂停。新训练/验证/梯度诊断/检查与可视化均过滤零权重任务，B1不执行；无可用A的成员明确拒绝，当前7442TRAIN和383VAL全部有A。双卡全局Batch32、L128、mask0.55、FP32、原生目标/QA/统计不变，新发布为`outputs/encoder_v3/hierarchical/release_a_only_v1`，全新Run从0开始，不加载旧best或last。
+第二次跨波段后提前合并的子集对照沿用下方块内差值配方，把 `--descriptor-trial frozen-dinov2` 改为 `--descriptor-trial frozen-dinov2-merge-before-space2`。配对复评使用 `scripts/run_pd_here_with_contract.py scripts/report_pd_here_combined_trials.py auto --s2-spatial --merge-before-space2`。[合并位置对照](docs/RESULTS.md#第二个冻结空间块前合并的子集对照)
 
-本次加速用分块Cartesian精确邻接构造替代大图cKDTree邻居列表/全局排序，并行完整VAL，并在门禁通过后使用异步CUDA（CUDA_LAUNCH_BLOCKING=0）。55项CPU测试、原A路径损失/梯度/边/目标对照、双卡最大容量、完整恢复及25批异步短段通过。证据在`outputs/encoder_v3/hierarchical/a_only`：最大场景冷A前后向59.65→44.14秒（1.35倍），热态约31秒基本不变；普通样本热态约0.93—1.17倍有波动，不宣称普遍加速。单/双卡383VAL 23.87→16.65秒，结果相同；A-only普通Batch32约3—5秒。取消B1本身的减负另记，不混称等价代码优化；前两完整Epoch含验证/保存实测17.05/18.95分钟，不能据此声称效率优化充分或色差已解决。
+补充版冻结空间头的块内邻接差值监督，在正式子集训练命令后追加 `--edge-supervision`；配对复评用 `scripts/run_pd_here_with_contract.py scripts/report_pd_here_combined_trials.py auto --s2-spatial --patch-edges`。[目标与对照结果](docs/RESULTS.md#冻结空间头与隐藏块内邻接差值监督)
 
-原描述器A-only现已按新试验切换要求安全停止在704步/3.0215 Epoch，Viewer Run `65525b250ad34747a6024a2cea636754`，源码提交`8172965077e4b9f4d788dd4e7252da8cb4dd9a4c`冻结于release_a_only_v1/runtime（172文件，含可视化入口）。已验证随机初始化参数hash0958271a…、未加载checkpoint，初始383VAL A-MSE=2.1474302937。当前[状态](outputs/encoder_v3/hierarchical/release_a_only_v1/formal_run/status.json)和[更新](outputs/encoder_v3/hierarchical/release_a_only_v1/formal_run/updates.jsonl)优先；第525步/2.254 Epoch完整VAL=0.4123939128的[快照图集](outputs/encoder_v3/hierarchical/a_only/reconstruction_node_525_v2/index.html)在训练继续时独立推理生成，说明见[结果](docs/RESULTS.md#encoder-v3-h-a-only运行中诊断)。A-only新指标不与旧综合VAL混画。
+补充版两轴共用冻结块的子集复现命令为 `scripts/run_pd_here_with_contract.py scripts/train_pd_here_token_mae.py 2 auto --v4-descriptor --gain-mode band192-hidden256 --descriptor-trial frozen-dinov2-both-axes --s2-spatial`。[结构与对照结果](docs/RESULTS.md#跨波段也使用同轮冻结空间块)
 
-加速证据统一在`outputs/encoder_v3/hierarchical/performance`：同卡paired数值/梯度对照及相同前183批无更新回放已证明实际加速。均批18.27→13.54秒（约1.35倍），含3次完整383VAL及检查点总耗时减少约26.88%；两张5090并行共享CPU/I/O，保留此测量条件。用户明确无需等待完整Epoch，两条长回放已停止；有效同批前缀可以验收速度，不冒称完整Epoch耗时。候选47项CPU测试、最大完整原生场景A/B1容量通过；失败轨迹及各版本证据不混用，详见[V3-H实施计划](docs/V3-H_IMPLEMENTATION_PLAN.md#22-加速候选的验收与继续顺序)。
+补充版“空间层冻结 × 双像元头”四组共用单头基线命令和 `--s2-spatial`，两个实验因子分别用 `--descriptor-trial frozen-dinov2` 和 `--sum-heads` 启用。训练完成后用 `scripts/run_pd_here_with_contract.py scripts/report_pd_here_combined_trials.py auto --s2-spatial --sum-heads` 复评。[设计与判据](docs/RESULTS.md#冻结空间层与两个线性像元头相加)
 
-## 当前共享描述器与全局MAE入口
-
-当前实现位于`src/encoder_v3/shared_mae`，配置为`configs/config_shared_mae_v1.json`。Encoder全局128维4层，Decoder全局64维2层。用户已确认正式地理边长`patch_metres=128m`；公式仍为p=L/GSD，没有80m默认值。
+前代可训练空间层 Viewer 日志（本地 `training-runs/pd_here/viewer_archive/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256`） 与 前代 Viewer 日志（本地 `training-runs/pd_here/viewer_archive/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_direct`） 按各自运行 ID 登记。打开当前 Viewer：
 
 ```powershell
-python -m pytest tests/encoder_v3/shared_mae -q
-python scripts/run_module.py encoder_v3.shared_mae.scale_check --output outputs/encoder_v3/shared_mae/新的尺度检查目录
-python scripts/run_module.py encoder_v3.shared_mae.precision_check --output outputs/encoder_v3/shared_mae/新的精度检查目录
-python scripts/run_module.py encoder_v3.shared_mae.check --mode audit --output outputs/encoder_v3/shared_mae/新的元数据检查目录
+& "$env:LOCALAPPDATA/Programs/TrainingViewerNext/TrainingViewer.exe" --data-dir (Resolve-Path 'training-runs/pd_here/viewer_state/patch8_spectral_spatial_mae').Path
 ```
 
-以上命令不更新参数。`shared_mae.train`为实际训练入口，要求绑定身份的配置、授权和验收文件；简短工程检查不会自动签发正式训练验收。数据成员、原生QA和TRAIN统计复用已有准入。
+训练和续训统一由 `scripts/run_pd_here_with_contract.py` 按实时负载自动选卡。例如从项目根目录用项目 Python 执行 `scripts/run_pd_here_with_contract.py scripts/train_pd_here_standard_vit_subset.py auto`。选卡记录、数值隔离及实批吞吐保存在对应的运行目录，模型发布的每轮指标与原始 history 核对。[启动规则](docs/AGENT_ROLES.md#pd-here-训练工作流)
 
-首段正式训练采用随机初始化，现已正常完成10Epoch、2330次更新，状态为COMPLETE；固定源码为`outputs/encoder_v3/shared_mae/release_L128_v4/runtime`，配置在该目录`configs/config_shared_mae_v1.json`，验收与授权为上级目录`readiness.json`和`authorization.json`，实际运行目录为上级`formal_run`。入口使用L=128m、FP32、全局Encoder128×4/Decoder64×2、Batch32，首段10Epoch；旧检查权重不用于正式初始化。16项测试、完整原生最大场景前后向、24成员固定学习和20批真实Epoch路径均通过。诊断记录不作为正式成绩。
+Viewer 按数据集和训练预算展示当前参照及最佳验证 MSE 低于参照的已完成 A 实验。子集参照为登记的冻结空间层单头基线，原数据全量参照为标准 ViT-S/8。补充版全量的唯一完成记录、正在训练的全量模型及 B1／联合任务对照单列。历史基线演进完整保存在版本登记和归档中。完整消融、未采用的组合和探索性配方移入历史 Viewer 日志（本地 `training-runs/pd_here/viewer_archive`），可作为单独目录打开。活动与归档记录分别列在 `versions.json` 的 `viewer_runs` 和 `archived_viewer_runs`。当前与待测实验按同一运行标识映射到 Viewer 日志、权重和实时状态。已结束的运行可用 `scripts/sync_pd_here_run_catalog.py` 同步显示名。[统一登记](configs/pd_here_s60/versions.json) · [子集筛选与全量晋级](docs/RESULTS.md#子集筛选与全量晋级)
 
-每Epoch全部7442个TRAIN一次，233批末批18；每轮第59/117/175/233批进行完整383成员VAL，另外在正式启动前建立一次基线。训练期间每10批及验证后保存best/last，连续两次验证超过最佳损失10%时安全停止。本段最佳点在第10轮末，best与last模型权重一致。已完成运行不因查看结果或维护文档自动续训。运行中可用`STOP_REQUESTED`请求安全保存；恢复须真正加载检查点并保持匹配的代码、数据及配置身份。
+多卫星子集的六组／十二组相加读出已完成配对评价。十二组的末轮和 FLAIR-HUB S2 重建有收益，当前全量训练采用六组。[读出对照与重建图](docs/RESULTS.md#冻结空间层像元头六组与十二组相加)
 
-归一化原生MSE的默认曲线为训练批次平均损失和完整VAL损失，单位z²、越低越好、角色loss；辅助为学习率、裁剪前梯度范数、S2/Landsat验证损失。日志统一为项目`training-runs`，新Run与真实恢复的新Session分开。当前仅单GPU，无NCCL及已验证双卡同步路径，不启动未同步多进程。
+六组模型的后续实验记录了[逐层边缘定位](docs/RESULTS.md#六组模型冻结读出的逐层边缘定位)、[原生尺度监督对照](docs/RESULTS.md#六组读出的原生尺度监督)和[B06 留出检验](docs/RESULTS.md#六组读出的波段留出检验)。冻结权重的后续诊断分别检验[源描述器的两条路径](docs/RESULTS.md#留出波段的源描述器分路对照)与[早层可见邻块的行列信息](docs/RESULTS.md#从早层可见-token-接续隐藏块边缘)。[描述器降采样与两级读出](docs/RESULTS.md#描述器降采样与两级拼接融合)在同一多卫星子集上与六组像元模型配对。
 
-性能门槛采用同一批32个原生观测前后向对比；该局部吞吐与完整10轮端到端实测分开报告，不以单个小样本代替整轮成本。相对网格面积映射缓存跨场景复用，同网格解码通道合批、批量读取QA判断，顺序读取NPZ减少零散访问；未裁图或减少目标像元。详细证据在同一发布目录。
+## 历史实验与横向对照
 
-## 已完成结果与原生重建图
+多卫星 30,000 TRAIN／811 VAL 的标准 ViT-S/8 全量对照已排队，A25%、seed17、300 轮。沿用六组全量的成员、QA 和固定遮盖；当前全量任务结束后自动选卡、测速、训练，完成后在全部验证景上配对复评。队列状态（本地 `training-runs/pd_here/patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17/queue_state.json`） · 训练入口（本地 `scripts/train_pd_here_standard_vit_multisat.py`）
 
-完整383成员VAL从2.2752降至0.6510 z²；最终S2为0.6978、Landsat为0.3241。含验证及保存总计174.5分钟，平均17.45分钟/轮。完整成绩、逐轮表格及解释以[RESULTS](docs/RESULTS.md#encoder-v3-共享描述器与地理patch-mae)为准；当前属于验证平台，重建图仍有平滑和部分波段偏差，未证实充分收敛、独立EnMAP泛化或Encoder迁移有效。
+标准 ViT-S/8 全量对照将同一空间块的全部波段联合编码为一个 Token，使用 12 层共享空间 Encoder。预算为 10,099 TRAIN／273 VAL、seed17、300 轮。正式结果使用独立重训版本（第 298 轮最佳）。逐景配对统计可通过项目内 `scripts/report_pd_here_standard_vit.py --paired-only` 从评分档案复算。结构与形状（本地 `src/pd_here_s60/standard_vit_mae.py`） · 逐轮曲线数据（本地 `training-runs/pd_here/patch8_tokenMAE25_standard_vits12_allbands_full300_seed17_restart01/token_A/history.json`） · Viewer 日志（本地 `training-runs/pd_here/viewer_patch8_spectral_spatial_mae/patch8_tokenMAE25_standard_vits12_allbands_full300_seed17_restart01`）
 
-[最佳权重](outputs/encoder_v3/shared_mae/release_L128_v4/formal_run/best.pt)、[完整末态](outputs/encoder_v3/shared_mae/release_L128_v4/formal_run/last.pt)、[运行状态](outputs/encoder_v3/shared_mae/release_L128_v4/formal_run/status.json)、[可视化图集](outputs/encoder_v3/shared_mae/reconstruction_best_v2/index.html)均指向原产物。第三列为纯隐藏区预测，第四列含可见原图；B输入图只显示被隐藏的目标波段，其余可见波段仍参与模型输入。
+标准 ViT-S/8 子集对照使用相同的 28,397,184 个参数和 seed17 初始权重，在原数据版 2,000 TRAIN／272 VAL 上训练 50 轮。训练前同卡测速，结束后用最佳权重与逐波段描述器基线做独立／共享足迹配对复评。训练入口（本地 `scripts/train_pd_here_standard_vit_subset.py`） · 队列状态（本地 `training-runs/pd_here/patch8_tokenMAE25_standard_vits12_allbands_subset50_seed17/queue_state.json`）
 
-复现最佳权重可视化（输出目录须尚不存在；只推理，不更新权重）：
+**六种 MAE 架构的中文实验索引（本地 `training-runs/pd_here/input224_value_only_six_seed17/实验索引.md`）**　按波段入口、注意力顺序和解码方式找模型。同一行并列显示编码入口“像元值＋可见图（2通道）”和“像元值（1通道）”的进度、日志、权重与固定图，上轮全量训练另列。
 
-```powershell
-python scripts/visualize_shared_mae.py --release outputs/encoder_v3/shared_mae/release_L128_v4 --output outputs/encoder_v3/shared_mae/reconstruction_new
-```
+历史双通道六组子集实验的前两名已各完成 100 轮全量训练。卷积入口、同波段空间预读后光谱更新、合并读出的模型在第 81 轮取得最低 A／B1 验证均值 0.00115729。全量总表（本地 `training-runs/pd_here/input224_six_model_comparison_seed17/full_summary.csv`） · 最佳权重（本地 `training-runs/pd_here/input224_pixel8_preread_spectral_mae_decoder_full100_seed17/paired/best.pt`） · [同地点预测与块效应](outputs/documentation/pd_here_historical_results.md#六组晋级模型的全量-100-轮)
 
-## 历史latent-response入口与暂停状态
+224 ViT 与 MAE Decoder 已完成六组 2,000 景、50 轮的结构对照。同轮 A／B1 验证均值最低的两组依次为卷积入口、关闭跨波段注意力、合并读出，以及卷积入口、空间预读后光谱更新、合并读出。六组总表（本地 `training-runs/pd_here/input224_six_model_comparison_seed17/subset_summary.csv`） · A 固定预测（本地 `training-runs/pd_here/input224_six_model_comparison_seed17/epoch50_A_completed.png`） · B1 固定预测（本地 `training-runs/pd_here/input224_six_model_comparison_seed17/epoch50_B1_completed.png`）
 
-历史入口为`src/encoder_v3/latent_response/train.py`，包含载荷级描述器、联合局部/全局309维读出及精确近邻检索。旧运行`outputs/encoder_v3/latent_response/training_diagnosis/continuation/e3`停在255次更新，因完整验证相对200步退步28.4%暂停；历史权重、日志、冻结源码与先前更早的中止检查各自保留，不改写为本段MAE成绩。
+自研 224 ViT 与 MAE 式 Decoder 的三个 A/B1 配置均已完成 2,000 景、50 轮训练。末轮三组预测（本地 `training-runs/pd_here/input224_pixel8_independent_mae_decoder50_seed17/paired/last_epoch_050/fixed_B1_three_models.png`） · [损失、速度及块效应](outputs/documentation/pd_here_historical_results.md#自研-224-vit-与-mae-式-decoder三组-50-轮)
 
-旧LR的Epoch工程配置及证据位于`configs/config_lr_epochs_v1.json`、`outputs/encoder_v3/latent_response/epoch_training`。其约100分钟/轮来自抽样估算，未完整执行Epoch，不能与本段完整10轮实测混作同一口径。旧近邻/局部读出实现属于历史分支，当前设计见[DESIGN](docs/DESIGN.md)。
+四共同波段 Swin-T 与连续空间读出已完成 2,000 景 A/B1 子集实验。冻结旧模型的连续读出对照、原生边缘和块效应检验见[实验结果](docs/RESULTS.md)与同场景预测图（本地 `training-runs/pd_here/swin_t_common4_continuous_seed17/paired/comparison/fixed_B1_centered.png`）。
 
-## Training Viewer（TVLP 2.0）
+224×224 输入的物理分块与固定 8×8 像素分块均已完成 2,000 景 A/B1 子集 20 轮。两组共用 1,321 个重切训练窗。训练和验证轨迹、原生结构指标及固定预测见[两组实验结果](docs/RESULTS.md)与对照曲线（本地 `training-runs/pd_here/input224_comparison_seed17/learning_curves.png`）。
 
-当前入口`src/encoder_v3/shared_mae/train.py`复用用户提供且逐字节核对一致的`src/encoder_v3/latent_response/tvlp_writer.py`；旧LR入口与元数据逻辑保留在`latent_response`。在Viewer中添加`earth-representation/training-runs`；每次新训练独立目录和Run ID。同实验/方案保持稳定ID，显示名称不包含种子。
+`GSD12JointViT` 已完成 DINOv2 与随机初始化两组 A/B1 子集 20 轮。随机组第 19 轮联合最佳，A/B1 验证 MSE 为 0.012975／0.011851。两种初始化均存在明显的重复块纹理。[实验对照](outputs/documentation/pd_here_historical_results.md#gsd12jointvit-全局-vit-随机初始化对照) · 随机组运行目录（本地 `training-runs/pd_here/gsd12_joint_vits_random_seed17/paired`） · DINOv2 运行目录（本地 `training-runs/pd_here/gsd12_joint_vits_dinov2_seed17/paired_gpu0`）
 
-当前MAE方案默认曲线为训练批次平均损失、完整验证集平均损失，均按观测等权，单位z²、越低越好、角色loss。辅助数字为学习率、裁剪前梯度范数、S2验证损失、Landsat验证损失。另记录整轮训练均值、批次观测数、累计观测数和耗时。旧运行保留旧元数据和归约口径。
+| 要找什么 | 入口 |
+| --- | --- |
+| 模型结构、已知取舍、下一步诊断 | [DESIGN](docs/DESIGN.md) |
+| 数据来源、冻结成员、QA 和评价支持 | [DATA](docs/DATA.md) |
+| 实验条件、指标、曲线、预测和权重 | [RESULTS](docs/RESULTS.md) |
+| 实现、加速、子集训练和交接流程 | [AGENT_ROLES](docs/AGENT_ROLES.md) |
 
-日志只来自实际循环，step保留参数更新计数，epoch为累计处理观测数除以7,442。只有真正加载原检查点才恢复原Run并开启新Session；新的观测等权训练必须使用新方案身份。上下文管理器记录完成或异常，写入只限主进程；这不代表已实现分布式训练。Epoch入口的尾批、覆盖、恢复和TVLP日志均有自动化检查。
+## 目录与运行
 
-## 无物理描述器的A-only短段对照
+| 路径 | 用途 |
+| --- | --- |
+| `src/pd_here_s60`、`scripts`、`tests/pd_here_s60` | 整景模型、训练和评价入口、回归测试 |
+| `configs/pd_here_s60`、`weights/pd_here_s60` | 架构版本与历史权重索引。[版本清单](configs/pd_here_s60/versions.json) |
+| `training-runs/pd_here` | 每个新实验的配置、权重、日志与评价。历史 Viewer 使用 集中日志根目录（本地 `training-runs/pd_here/viewer`） |
+| `data`、`outputs/pd_here_s60`、`outputs/encoder_v4` | 原始和处理数据、冻结发布、工程预检及历史运行 |
+| `outputs/documentation` | 历史文档及规格，按需追溯。本次归档索引（本地 `outputs/documentation/pd_here_handoff_archive/manifest.json`） |
 
-用户要求考虑计算效率并暂时训练无描述器架构。配置为configs/config_v3_h_descriptor_free_v1.json：共享普通1→32的3×3卷积，同原生网格波段作为batch处理；融合和输出改为TRAIN预先登记的267个instrument/band身份Embedding，移除物理Memory、物理查询与动态卷积生成。面积加权波段融合及层次主干保留，因此这不是仅卷积单因素消融。L/GSD/原生几何与QA不变，数据适配器仍验证物理元数据，模型不读取物理描述器。
-
-随机初始化、A=1/B1=0/JEPA=0、双卡Batch32；短段上限233次更新（一个完整Epoch），保留原2330更新的学习率日程和1轮预热，完成标记TRIAL_COMPLETE，不冒充10轮完成。旧AB STOPPED1312及原描述器A-only STOPPED704不自动恢复。58项CPU检查和只读独立审查通过；真实GPU容量、数值、恢复与速度证据在outputs/encoder_v3/hierarchical/descriptor_free，新Run已TRIAL_COMPLETE，233次更新/1Epoch/7442观测，Viewer `dde013a749f5431abb20aea2a587eb6d`，源码提交`0ff7831d07b3aebd45875a17a8d6f7356090750b`冻结174文件；随机初始参数SHA cf3da97b…已核实、无checkpoint加载，初始完整383VAL=2.1762696610，已核验前5步真实A-only更新及每批checkpoint。以[实时状态](outputs/encoder_v3/hierarchical/release_descriptor_free_v1/formal_run/status.json)与[启动核验](outputs/encoder_v3/hierarchical/release_descriptor_free_v1/training_started.json)为准，完整Epoch含验证/保存19.64分钟（更新17.73分钟、其余1.91分钟），末态完整VAL0.4689640854仍差于可见均值0.2079677751；不自动继续预算，详见[完成记录](outputs/encoder_v3/hierarchical/release_descriptor_free_v1/trial_completion.json)。
-
-无物理描述器短段第233步最佳权重的[只读重建图集](outputs/encoder_v3/hierarchical/descriptor_free/reconstruction_best_v1/index.html)已生成，含S2/L8独立VAL分位样本、L9/EnMAP TRAIN诊断、光谱与完整短段曲线；推理不恢复训练，细节与色偏限制见RESULTS。
-
-后续按用户要求固定原带物理描述器Encoder，仅做Decoder工程排查；[对照曲线](outputs/encoder_v3/hierarchical/structure_diagnosis/decoder_control_summary.png)、[汇总](outputs/encoder_v3/hierarchical/structure_diagnosis/summary.json)和[解释](docs/RESULTS.md#固定原物理encoder的decoder工程排查非正式成绩)已保存。工程复现入口为仓库.project/v3_h_frozen_encoder_decoder_probe.py，所有正式运行保持停止。
-
-## 排除EnMAP的原架构短段对照
-
-用户已选择“原含描述器架构随机重训，排除EnMAP”。配置configs/config_v3_h_no_enmap_v1.json保留物理Memory、条件卷积、原波段融合、原层次Encoder和原Decoder；A=1/B1=0/JEPA=0，随机seed17，不加载任何旧或工程权重。exclude_enmap只为本次TRAIN选择原CombinedDataset的光学base，7395观测（S2 5349/L8 1522/L9 524）、232批尾3；VAL383不变。主入口、检查入口和双卡独立读取器都绑定相同配置，update拒绝意外EnMAP训练行；原始数据、统计和所有旧冻结运行不变。
-
-首段max_updates232仅一个完整Epoch，epochs10只保留当前2320步的学习率日程，预热232步，结束TRIAL_COMPLETE。相同随机种子作用于不同成员，洗牌顺序/批次与每轮日程步数随成员变化，因此单次结果不能直接证明EnMAP影响的唯一机制。工程门禁在outputs/encoder_v3/hierarchical/no_enmap；正式运行以release_no_enmap_v1/formal_run为准，不因实验完成自动重新启用EnMAP。
-
-排除EnMAP的正式短段已RUNNING：Run e5a83915eb97484ebb2081f20df44e50，源码e843a0f59bdbb40adda3d24cd34262ed35ac7a8f、175文件冻结于release_no_enmap_v1/runtime。随机初始参数0958271a…与原含EnMAP实验一致，初始383VAL同为2.1474302937；已核验真实A-only更新、checkpoint与已执行前缀零EnMAP输入。实际进度以release_no_enmap_v1/formal_run/status.json及training_started.json为准，max_updates232后TRIAL_COMPLETE，不将启动视为质量改善或因果结论。
-
-排除EnMAP短段现已TRIAL_COMPLETE232/1Epoch，7395观测全部唯一覆盖且实际输入EnMAP为0；完整VAL0.4961607213，含验证/保存17分16秒。[最佳权重图集](outputs/encoder_v3/hierarchical/no_enmap/reconstruction_best_v1/index.html)和[完成记录](outputs/encoder_v3/hierarchical/release_no_enmap_v1/trial_completion.json)已保存，训练保持停止。
-
-### GeoToken–DualViT R3
-
-实现位于 `src/pd_here_geotoken_dualvit_r3`，入口 `scripts/train_pd_here_geotoken_dualvit_r3.py`。新运行目录通过 `--out` 指定；不要覆盖已完成诊断。入口 `prepare` 冻结核心 S2 候选池的组隔离 7:3 与原生窗口，`benchmark` 丢弃计时权重，`diagnostics` 执行 G2 单任务及有条件 paired，各200步。
-
-本次产物在 `outputs/pd_here_geotoken_dualvit_r3`。Viewer 添加该目录下的 `viewer`；A、B1、paired 分别为 TVLP 2.0 日志。`gate_review.json` 是质量判定，`status.json` 是实际状态。G2 已完成并停止：重建仍显著差于简单参照，未启动 G3。当前入口不提供 G3 或自动延长训练；多卡/BF16 未验收。
-
-R3 后续授权运行：700 TRAIN续训10epoch已完成，入口 `scripts/continue_pd_here_geotoken_dualvit_r3.py`，产物 `outputs/pd_here_geotoken_dualvit_r3/subset700_10epochs`；viewer使用原根目录。原G2停止记录是历史门槛判断，最新状态以根status及子运行记录为准。
-
-
-### R3 重复纹理对照
-
-修正数据、诊断和训练结果位于 `outputs/pd_here_geotoken_dualvit_r3/texture_study`。以下命令从项目根目录运行。源核查使用本地原生 DN、既有独立标定记录以及抽样远程读取，失败时通过 `--retry` 复核未通过的成员。训练前须有通过核查的绑定与清单。
+从本目录使用 Python 3.12 环境。以下入口可查看参数和运行回归。历史光学发布仍通过 `scripts/run_pd_here.py` 读取，数据身份见 [DATA](docs/DATA.md#全量光学发布与外部资源)。
 
 ```powershell
 $python = '../landslide-seg/.venv-use-independent/Scripts/python.exe'
-$study = 'outputs/pd_here_geotoken_dualvit_r3/texture_study'
-& $python scripts/audit_pd_here_r3_sources.py
-& $python scripts/diagnose_pd_here_r3_texture.py
-foreach ($variant in @('baseline','input_scale','decoder128')) {
-    & $python scripts/train_pd_here_r3_texture_study.py $variant --out "$study/$variant"
-    if ($LASTEXITCODE -ne 0) { throw "Study arm failed: $variant" }
-}
-& $python scripts/report_pd_here_r3_texture_study.py
+$entry = "import ssl,runpy,sys; sys.path.extend(('src','scripts')); sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0],run_name='__main__')"
+& $python -c $entry scripts/train_pd_here_query_structure.py --help
+& $python -c $entry scripts/evaluate_pd_here_query_gsd6.py --help
+$env:PYTEST_DISABLE_PLUGIN_AUTOLOAD = '1'
+& $python -c "import ssl,sys; sys.path.extend(('src','scripts')); import pytest; raise SystemExit(pytest.main(['-o','addopts=','-q','tests/pd_here_s60']))"
 ```
 
-恢复单组时重复该组训练命令并加 `--resume`。三组曲线位于原 Viewer 根目录的 `texture30_*` 子目录。诊断的冻结 Encoder 和自由 latent 权重仅供机制分析。
+## 当前基线与历史模型复现
 
+早期共享投影的训练入口为 `scripts/train_pd_here_token_mae.py 2 cuda:0`，参数 2 选择两次光谱空间交替。该入口读取已登记的种子、成员和窗口，在正式运行目录已完成时直接返回。[基线运行身份](reports/pd_here_s60/token_mae25/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17/token_A/identity.json)
 
-### 每波段保留Token的新实现
+空间优先的 50 轮子集对照使用 `scripts/run_pd_here_with_contract.py scripts/train_pd_here_token_mae.py 2 auto --spatial-first`。训练完成后运行 `scripts/report_pd_here_token_mae.py --spatial-first --device cuda:1`，复评两种顺序的最佳及末轮权重。运行身份（本地 `training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_spatial_first/token_A/identity.json`） · Viewer 日志（本地 `training-runs/pd_here/viewer_archive/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_spatial_first`）
 
-模型为BandTokenDualViT，入口变体band_tokens256。在通过源审计的数据目录下运行：
-```powershell
-../landslide-seg/.venv-use-independent/Scripts/python.exe scripts/train_pd_here_r3_texture_study.py band_tokens256 --out outputs/pd_here_geotoken_dualvit_r3/texture_study/band_tokens256
-```
-已完成的同一Run通过追加--resume校验并恢复。30epoch结果、last权重和固定预测图分别位于texture_study/band_tokens256及band_tokens_comparison。原Viewer根目录新增texture30_band_tokens256_band_tokens256。模型的Encoder Token索引采用geo_id*band_count+band_id，消费者必须按新索引读取。
+V4 关系描述器对照使用 `scripts/run_pd_here_with_contract.py scripts/train_pd_here_token_mae.py 2 auto --v4-descriptor`，加上 `--preflight-only` 可仅执行隔离检查和同卡前反向测速。已完成训练的两组权重可用 `scripts/report_pd_here_token_mae.py --v4-descriptor --device cuda:1` 配对评价。[结构](outputs/documentation/pd_here_historical_results.md#v4-描述器的乘性增益) · 独立运行目录（本地 `training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor/token_A`）
 
-### S60 Dual-Axis 同源对照
+早期共享投影派生的三组单项实验使用 `scripts/run_pd_here_with_contract.py scripts/train_pd_here_token_mae.py 2 auto --contrast <选项>`。选项 `patch-direct` 仅由 V4 描述器直接生成 Patch 权重，`heads8` 将两次跨波段交互设为 8 头，`patch16` 使用 16×16 像元块。运行 `scripts/report_pd_here_token_contrast.py <选项> cuda:1` 输出同景同遮盖的逐景指标和固定图。16×16 的对照将基线的 8×8 子块按四块成组遮盖。[实验结构与配对口径](outputs/documentation/pd_here_historical_results.md#仅生成-patch-权重跨波段-8-头与-1616-patch)
 
-在本目录执行以下命令，将输出目录换成一个新的运行目录。命令依赖既有审核通过的R3修正数据，先测TRAIN16及真实性能，再训练同预算的S60与修改前双分支ViT。
+8 头全链路拓宽候选使用 `scripts/run_pd_here_with_contract.py scripts/train_pd_here_token_mae.py 2 auto --contrast heads8-wide`。Patch 输入为 64→128，空间与融合宽度为 512，像元头为 512→64。使用 `scripts/report_pd_here_token_contrast.py heads8-wide cuda:1` 与早期共享投影在同一验证遮盖上复评。运行目录（本地 `training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_heads8-wide/token_A`）
 
-```powershell
-../landslide-seg/.venv-use-independent/Scripts/python.exe scripts/train_pd_here_s60.py --out outputs/pd_here_s60/new_run
-../landslide-seg/.venv-use-independent/Scripts/python.exe scripts/report_pd_here_s60.py --run outputs/pd_here_s60/new_run
-```
+16×16 的等宽投影对照使用 `--contrast patch16-width256`，Patch Embed 为 256→256，第一次跨波段块之后接 256→384。配对复评命令为 `scripts/report_pd_here_token_contrast.py patch16-width256 cuda:1`。运行目录（本地 `training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch16-width256/token_A`）
 
-[已完成的30轮对照](outputs/reports/pd_here_s60/matched_seed17_v1/findings.md)位于outputs/pd_here_s60/matched_seed17_v1。Viewer沿用outputs/pd_here_geotoken_dualvit_r3/viewer。
+### 历史复现
 
-空间 ViT 消融使用 `--spatial-only`，固定从头训练30轮。60米原生 Patch 投影成空间 Token，编码器只执行一层全局空间 ViT。与已完成的 Dual-Axis 运行对照时，报告入口使用 `--reference` 核对数据和更新预算。
+224×224、8×8 Patch 的自研模型可通过 `--global-init random --whole-patch --input224 pixel8 --recut-manifest outputs/pd_here_s60/input224_recut_seed17/dataset.json --mae-decoder` 训练 MAE 式 Decoder。恢复原光谱交互使用上述配置，关闭跨波段交互加 `--independent-bands`，光谱更新前读取同波段空间位置则加 `--spatial-preread`。训练入口另接 `--epochs 50 --out <新运行目录> --viewer <新日志目录>`。使用 `evaluate_pd_here_scene_adaptive.py --run <运行目录> --checkpoint last` 可重建末轮原生预测，结果进入对应运行的 `last_epoch_050`。
+
+新建整块 ViT 子集运行时，`scripts/train_pd_here_scene_adaptive.py --whole-patch --global-init random|dinov2` 使用 `GSD12JointViT`，输出目录和日志目录分别由 `--out`、`--viewer` 指定。训练入口先做执行预检。复评入口 `scripts/evaluate_pd_here_scene_adaptive.py --run <运行目录>` 按保存的模型身份加载权重。[结构与任务](docs/DESIGN.md)
+
+从上节加载 `$python` 和 `$entry`。核验入口支持新输出目录。已完成的运行路径、最佳权重和固定图见 [RESULTS](outputs/documentation/pd_here_historical_results.md#历史足迹模型的-20-轮子集实验)。
 
 ```powershell
-../landslide-seg/.venv-use-independent/Scripts/python.exe scripts/train_pd_here_s60.py --spatial-only --out outputs/pd_here_s60/spatial_vit_new_run
-../landslide-seg/.venv-use-independent/Scripts/python.exe scripts/report_pd_here_s60.py --run outputs/pd_here_s60/spatial_vit_new_run --reference outputs/pd_here_s60/matched_seed17_v1
+& $python -u -c $entry scripts/check_pd_here_footprint_spectral.py --out outputs/pd_here_s60/footprint_smoke_new --device cuda:1
+& $python -u -c $entry scripts/benchmark_pd_here_footprint_spectral.py --out outputs/pd_here_s60/footprint_preflight_new --device cuda:1
 ```
 
-整景试验使用扩展版冻结的2,000个 TRAIN 父观测。60米 Patch 按原生像元中心归属，整景过大时只在 Patch 边界切分，任一原生波段切片的输出长和宽均不超过512像元。Viewer沿用R3根目录，训练和报告入口如下。
+历史 A/B1 预算复现命令如下。确认有训练授权后使用新运行目录。已有运行的恢复沿用原路径和参数，并加 `--resume`。无遮盖 AE 用 `--run ae --task AE --footprint-pixel-chunk 262144 --packed-max-patches 256` 替换 A/B1 任务和预检参数，另设日志目录。复评用 `scripts/evaluate_pd_here_query_gsd6.py --run <实验子目录> --task A|B1|AE --checkpoint best --device cuda:1`，A、B1 分别运行。
 
 ```powershell
-../landslide-seg/.venv-use-independent/Scripts/python.exe scripts/train_pd_here_s60_whole_scene.py --out outputs/pd_here_s60/native512_new_run --device cuda:1
-../landslide-seg/.venv-use-independent/Scripts/python.exe scripts/report_pd_here_s60_whole_scene.py --run outputs/pd_here_s60/native512_new_run --device cuda:1
+& $python -u -c $entry scripts/train_pd_here_query_structure.py --out training-runs/pd_here/footprint_paired_reproduction --reference outputs/pd_here_s60/query_gsd6_v1_seed17 --run paired --task paired --loss mse_grad --gradient-weight 1 --ratio .25 --patch-policy fixed120 --footprint-spectral-update --footprint-execution-preflight outputs/pd_here_s60/footprint_spectral_execution_seed17/execution_preflight.json --epochs 20 --batch 32 --device cuda:1 --viewer training-runs/pd_here/viewer/footprint-paired-reproduction
 ```
 
-同一2,000景上复跑旧120米双分支时，训练入口使用 `--legacy-dual` 并指定独立目录。报告入口读取检查点的原生 Patch 大小及模型类型。极高分辨率布局使用低秩空间汇聚，常规布局保留旧版展平线性汇聚。
+原数据版与补充物理信息版的全量 A 对照可在 Viewer 同时选择前代可训练空间层的两条全量运行，用训练或验证像元 MSE 对齐轮数。同轮曲线（本地 `training-runs/pd_here/band192_full_A_physics_pair_seed17/matched_epochs.png`） · [描述器缺失表示与频率监督结论](docs/RESULTS.md)
 
-```powershell
-../landslide-seg/.venv-use-independent/Scripts/python.exe scripts/train_pd_here_s60_whole_scene.py --legacy-dual --out outputs/pd_here_s60/native512_dual_new_run --device cuda:1
-```
 
-同预算的60米 Dual-Axis 整景变体使用 `--dual-axis`。每个可见位置保留空间分支的一个 Token，并在同一位置读取经过波段注意力的可见光谱 Token。训练入口沿用冻结2,000景、10轮及512像元上限。
-
-```powershell
-../landslide-seg/.venv-use-independent/Scripts/python.exe scripts/train_pd_here_s60_whole_scene.py --dual-axis --out outputs/pd_here_s60/native512_dual_axis_new_run --device cuda:1
-```
-
-旧120米模型的两项消融分别使用 `--legacy-dual-one-layer` 和 `--legacy-spectral-only`。前者删除融合后第二个全局Block，后者移除空间分支并保留两层全局Block。两组沿用相同的2,000景整景／512输出上限和10轮预算，各指定一个独立输出目录。
-
-## PD-HERE 整景模型与阶段结果
-
-两组 13,020 景全量训练和 Query 256 维的 2,000 景短程已完成。[整景重建阶段报告](outputs/reports/pd_here_s60/current_results/REPORT.md)汇总 13 个完成运行、跨卫星验证、GSD 对照、数据质检及纹理误差。可下载[指标快照](outputs/reports/pd_here_s60/current_results/results_snapshot.json)、[卫星规格表](outputs/reports/pd_here_s60/current_results/satellite_inventory.csv)和[Query 曲线](outputs/reports/pd_here_s60/current_results/query_loss_curves.png)。
-
-Viewer 使用「训练集｜用户确认的完整模型名」。运行配置记录训练数据、预算、初始化、检查点和遮盖口径。历史 Core VAL 与新的传感器比例候选分别登记。
-
-[2,000 景无遮盖 Autoencoder 对照](outputs/reports/pd_here_s60/unmasked_autoencoder/README.md)汇总 120 米卷积双分支 Decoder 128、512 维与 60 米单空间 ViT 的同预算重建。提供逐轮指标、原生梯度、固定预测和复现命令。
+多卫星子集 100 轮多尺度对照（3,500 TRAIN／408 VAL，单尺度、两级、三级）的运行状态与实测用时见五组队列（本地 `training-runs/pd_here/scale_comparison_subset3500_ep100_seed17/queue.json`）。

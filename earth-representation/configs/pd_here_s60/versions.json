@@ -1,4 +1,102 @@
 {
+  "current_ab_protocol": {
+    "name": "先 A 后 A＋B1",
+    "stage_1": {
+      "objective": "A25% 整空间 Token MAE",
+      "finish_training": true,
+      "select_checkpoint": "minimum val_A"
+    },
+    "stage_2": {
+      "initialization": "stage_1_best_model_weights",
+      "optimizer": "fresh AdamW",
+      "objective": "weighted A and B1 pixel MSE",
+      "weight_A": 0.95,
+      "weight_B1": 0.05,
+      "report_metrics": [
+        "train_A",
+        "val_A",
+        "train_B1",
+        "val_B1"
+      ]
+    },
+    "reference_run": "joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17"
+  },
+  "current_a_protocol": {
+    "name": "A25% 整空间 Token MAE",
+    "encoder_grid": [
+      28,
+      28
+    ],
+    "input_grid": [
+      224,
+      224
+    ],
+    "mask_unit": "valid spatial token, shared across bands",
+    "mask_ratio": 0.25,
+    "loss": "mean squared error per masked patch over QA-valid band pixels",
+    "norm_pix_loss": false,
+    "runner": "scripts/train_pd_here_token_mae.py",
+    "report": "training-runs/pd_here/band_axis_six_subset3500_ep50_seed17_qa40/comparison"
+  },
+  "full_reconstruction_control": {
+    "architecture": "ViT-S/8",
+    "subset": "patch8_tokenMAE25_standard_vits12_allbands_subset50_seed17",
+    "full": "patch8_tokenMAE25_standard_vits12_allbands_full300_seed17_restart01",
+    "evidence": "docs/RESULTS.md#结论与设计决策"
+  },
+  "current_baseline": {
+    "name": "新基线｜逐波段描述器－冻结空间基线块×2－保留波段轴解码（六组相加）－A25%",
+    "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6-band-axis",
+    "implementation": "src/pd_here_s60/band_axis_decoder.py",
+    "constructor": "from scripts.train_pd_here_token_mae import build\nfrom pd_here_s60.band_axis_decoder import enable\nmodel = build(2, device, v4_descriptor=True, gain_mode='band192-hidden256', descriptor_trial='frozen-dinov2')\nmodel.enable_summed_pixel_head(6)\nenable(model)",
+    "reference_run": "training-runs/pd_here/band_axis_six_subset3500_ep50_seed17_qa40/token_A",
+    "viewer_root": "training-runs/pd_here/viewer_patch8_spectral_spatial_mae",
+    "viewer_data_directory": "training-runs/pd_here/viewer_state/patch8_spectral_spatial_mae",
+    "forward": "src/pd_here_s60/mae_token_mask.py",
+    "best_checkpoint": "training-runs/pd_here/band_axis_six_subset3500_ep50_seed17_qa40/token_A/best.pt",
+    "viewer_run": "training-runs/pd_here/viewer_patch8_spectral_spatial_mae/band_axis_six_subset3500_ep50_seed17_qa40",
+    "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+    "frozen_spatial_blocks": [
+      0,
+      1
+    ],
+    "frozen_blocks_sha256": "009e9518cf8af8fdda9c68178307732336bdf17eee12b5198ac2320d120dca7f",
+    "readout": "sum_six_affine_pixel_groups",
+    "best_epoch": 50,
+    "best_val_A": 0.00039872125489637256,
+    "reproduction_command": "python scripts/run_pd_here_with_contract.py scripts/train_pd_here_token_mae.py 2 auto --multisat --s2-spatial --v4-descriptor --gain-mode band192-hidden256 --descriptor-trial frozen-dinov2 --sum-six --native-qa40 --band-axis",
+    "parent_model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6",
+    "parameters": 10282656,
+    "trainable_parameters": 6732192,
+    "decoder_axes": [
+      "space",
+      "band"
+    ],
+    "merge": "none"
+  },
+  "previous_relation_baseline": {
+    "name": "V4 关系描述器直接生成 Patch 投影与逐通道融合权重｜两次跨波段→空间｜A25% 整 Token MAE",
+    "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-direct",
+    "implementation": "src/pd_here_s60/input224_patch_embed.py",
+    "constructor": "scripts.train_pd_here_token_mae.build(2, device, v4_descriptor=True, gain_mode='direct')",
+    "reference_run": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_direct/token_A",
+    "viewer_root": "training-runs/pd_here/viewer_patch8_spectral_spatial_mae",
+    "viewer_data_directory": "training-runs/pd_here/viewer_state/patch8_spectral_spatial_mae",
+    "forward": "src/pd_here_s60/mae_token_mask.py",
+    "best_checkpoint": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_direct/token_A/best.pt",
+    "viewer_run": "training-runs/pd_here/viewer_archive/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_direct"
+  },
+  "historical_token_baseline": {
+    "name": "可学习位置表｜跨波段→同波段空间，交替两次｜合并解码｜A25% 整 Token MAE",
+    "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae",
+    "implementation": "src/pd_here_s60/input224_patch_embed.py",
+    "constructor": "scripts.train_pd_here_token_mae.build(2, device)",
+    "reference_run": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17/token_A",
+    "viewer_root": "training-runs/pd_here/viewer_patch8_spectral_spatial_mae",
+    "viewer_data_directory": "training-runs/pd_here/viewer_state/patch8_spectral_spatial_mae",
+    "forward": "src/pd_here_s60/mae_token_mask.py",
+    "best_checkpoint": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17/token_A/best.pt"
+  },
   "logs_root": "outputs/pd_here_s60",
   "viewer_root": "outputs/pd_here_geotoken_dualvit_r3/viewer",
   "weights_root": "weights/pd_here_s60",
@@ -7,7 +105,10 @@
       "key": "s60-spatial-vit",
       "name": "60M地理Patch-单空间ViT",
       "name_confirmed": true,
-      "model_ids": ["S60-WholeScene-SpatialViT", "PD-HERE-S60-SpatialViT"],
+      "model_ids": [
+        "S60-WholeScene-SpatialViT",
+        "PD-HERE-S60-SpatialViT"
+      ],
       "implementation": "src/pd_here_s60/whole_scene.py",
       "constructor": "WholeSceneViT(layouts)",
       "entry": "scripts/train_pd_here_s60_versioned.py",
@@ -30,51 +131,70 @@
       "key": "s120-subpatch-spectral-g2",
       "name": "120M地理Patch-空间子PatchViT+光谱ViT1280投影128维-全局两层",
       "name_confirmed": true,
-      "model_ids": ["R3-WholeScene-DualViT"],
+      "model_ids": [
+        "R3-WholeScene-DualViT"
+      ],
       "implementation": "src/pd_here_s60/whole_scene_dual.py",
       "constructor": "WholeSceneDualViT(layouts, global_depth=2)",
       "entry": "scripts/train_pd_here_s60_versioned.py --legacy-dual",
       "note": "光谱汇聚实际为 128×波段数→128，10 波段时为 1280→128。",
-      "runs": ["native512_legacy_dual2000_seed17", "native512_legacy_dual2000_v2_seed17"]
+      "runs": [
+        "native512_legacy_dual2000_seed17",
+        "native512_legacy_dual2000_v2_seed17"
+      ]
     },
     {
       "key": "s60-dual-axis",
       "name": "60M地理Patch-空间全局注意力-光谱ViT1280维投影128维-全局1层",
       "name_confirmed": true,
-      "model_ids": ["S60-WholeScene-DualAxisViT"],
+      "model_ids": [
+        "S60-WholeScene-DualAxisViT"
+      ],
       "implementation": "src/pd_here_s60/whole_scene_dual_axis.py",
       "constructor": "WholeSceneDualAxisViT(layouts)",
       "entry": "scripts/train_pd_here_s60_versioned.py --dual-axis",
       "note": "显示名沿用指定叫法。实际先做一层全局空间自注意力，局部融合让空间 Token 读取变长光谱 Token 并保留空间行，权重结构中没有固定 1280→128 层。",
-      "runs": ["native512_dual_axis2000_seed17"]
+      "runs": [
+        "native512_dual_axis2000_seed17"
+      ]
     },
     {
       "key": "s120-subpatch-spectral-g1",
       "name": "120M地理Patch-空间子PatchViT+光谱ViT1280投影128维-全局一层",
       "name_confirmed": true,
-      "model_ids": ["R3-WholeScene-DualViT-Global1"],
+      "model_ids": [
+        "R3-WholeScene-DualViT-Global1"
+      ],
       "implementation": "src/pd_here_s60/whole_scene_dual.py",
       "constructor": "WholeSceneDualViT(layouts, global_depth=1)",
       "entry": "scripts/train_pd_here_s60_versioned.py --legacy-dual-one-layer",
       "note": "光谱汇聚实际为 128×波段数→128。",
-      "runs": ["native512_legacy_global1_2000_seed17"]
+      "runs": [
+        "native512_legacy_global1_2000_seed17"
+      ]
     },
     {
       "key": "s120-spectral-g2",
       "name": "120M地理Patch-仅光谱ViT1280投影128维-全局两层",
       "name_confirmed": true,
-      "model_ids": ["R3-WholeScene-SpectralOnly"],
+      "model_ids": [
+        "R3-WholeScene-SpectralOnly"
+      ],
       "implementation": "src/pd_here_s60/whole_scene_dual.py",
       "constructor": "WholeSceneDualViT(layouts, global_depth=2, spectral_only=True)",
       "entry": "scripts/train_pd_here_s60_versioned.py --legacy-spectral-only",
       "note": "光谱汇聚实际为 128×波段数→128。",
-      "runs": ["native512_legacy_spectral_only_2000_seed17"]
+      "runs": [
+        "native512_legacy_spectral_only_2000_seed17"
+      ]
     },
     {
       "key": "s120-spectral-conv-256",
       "name": "120M地理Patch-空间卷积分辨率组加权-光谱ViT1280维投影1024维-拼接256维-全局两层",
       "name_confirmed": true,
-      "model_ids": ["S120-SpectralTransformer-SpatialConv"],
+      "model_ids": [
+        "S120-SpectralTransformer-SpatialConv"
+      ],
       "implementation": "src/pd_here_s60/whole_scene_spectral_conv.py",
       "constructor": "WholeSceneSpectralConv(layouts, fusion_width=256)",
       "entry": "scripts/train_pd_here_s60_versioned.py --spectral-transformer-spatial-conv",
@@ -90,27 +210,37 @@
       "key": "s120-spectral-conv-512",
       "name": "120M地理Patch-空间卷积分辨率组加权-光谱ViT1280维投影1024维-拼接512维-全局两层",
       "name_confirmed": true,
-      "model_ids": ["S120-SpectralTransformer-SpatialConv-512"],
+      "model_ids": [
+        "S120-SpectralTransformer-SpatialConv-512"
+      ],
       "implementation": "src/pd_here_s60/whole_scene_spectral_conv.py",
       "constructor": "WholeSceneSpectralConv(layouts, fusion_width=512)",
       "entry": "scripts/train_pd_here_s60_versioned.py --spectral-transformer-spatial-conv-512",
-      "runs": ["native512_spectral_conv512_mae_batch32_ep300_seed17"]
+      "runs": [
+        "native512_spectral_conv512_mae_batch32_ep300_seed17"
+      ]
     },
     {
       "key": "s120-spectral-conv-1024",
       "name": "120M地理Patch-空间卷积分辨率组加权-光谱ViT1280维投影1024维-拼接1024维-全局两层",
       "name_confirmed": true,
-      "model_ids": ["S120-SpectralTransformer-SpatialConv-1024"],
+      "model_ids": [
+        "S120-SpectralTransformer-SpatialConv-1024"
+      ],
       "implementation": "src/pd_here_s60/whole_scene_spectral_conv.py",
       "constructor": "WholeSceneSpectralConv(layouts, fusion_width=1024)",
       "entry": "scripts/train_pd_here_s60_versioned.py --spectral-transformer-spatial-conv-1024",
-      "runs": ["native512_spectral_conv1024_mae_batch32_ep300_seed17"]
+      "runs": [
+        "native512_spectral_conv1024_mae_batch32_ep300_seed17"
+      ]
     },
     {
       "key": "s120-adaptive-query-256",
       "name": "120M地理Patch-空间卷积Query汇聚-光谱ViT变长投影1024维-双分支TOKEN自注意力融合-融合256维-全局两层",
       "name_confirmed": true,
-      "model_ids": ["S120-AdaptiveQueryDualViT-256"],
+      "model_ids": [
+        "S120-AdaptiveQueryDualViT-256"
+      ],
       "implementation": "src/pd_here_s60/whole_scene_adaptive_query.py",
       "constructor": "AdaptiveQueryDualViT(fusion_width=256)",
       "entry": "scripts/train_pd_here_s60_adaptive_query.py --width 256",
@@ -120,7 +250,9 @@
       "key": "s120-adaptive-query-512",
       "name": "120M地理Patch-空间卷积Query汇聚-光谱ViT变长投影1024维-双分支TOKEN自注意力融合-融合512维-全局两层",
       "name_confirmed": true,
-      "model_ids": ["S120-AdaptiveQueryDualViT-512"],
+      "model_ids": [
+        "S120-AdaptiveQueryDualViT-512"
+      ],
       "implementation": "src/pd_here_s60/whole_scene_adaptive_query.py",
       "constructor": "AdaptiveQueryDualViT(fusion_width=512)",
       "entry": "scripts/train_pd_here_s60_adaptive_query.py --width 512",
@@ -130,11 +262,2441 @@
       "key": "s120-adaptive-query-1024",
       "name": "120M地理Patch-空间卷积Query汇聚-光谱ViT变长投影1024维-双分支TOKEN自注意力融合-融合1024维-全局两层",
       "name_confirmed": true,
-      "model_ids": ["S120-AdaptiveQueryDualViT-1024"],
+      "model_ids": [
+        "S120-AdaptiveQueryDualViT-1024"
+      ],
       "implementation": "src/pd_here_s60/whole_scene_adaptive_query.py",
       "constructor": "AdaptiveQueryDualViT(fusion_width=1024)",
       "entry": "scripts/train_pd_here_s60_adaptive_query.py --width 1024",
       "runs": []
     }
-  ]
+  ],
+  "viewer_runs": {
+    "B1_transfer_s2_spatial_v1_band192": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2－合并解码－B1整波段遮盖",
+      "dataset": "子集｜2,000 训练／272 验证｜补充物理信息版",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\B1_transfer_s2_spatial_v1_subset50_seed17\\band192\\status.json",
+      "identity": "training-runs\\pd_here\\B1_transfer_s2_spatial_v1_subset50_seed17\\band192\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\B1_transfer_s2_spatial_v1_subset50_seed17\\band192\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\B1_transfer_s2_spatial_v1_band192\\run.json",
+      "viewer_run_id": "9e14cfba62e0427dab125a5fb786da2e",
+      "aliases": [
+        "2000子集｜B1整波段｜全量A最佳初始化｜逐波段192→256→4096"
+      ]
+    },
+    "band_axis_four_frozen_six_subset3500_ep80_seed17_qa40": {
+      "name": "逐波段描述器－4尺度冻结空间块－逐波段尺度拼接、保留波段轴解码（六组相加）－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版（逐波段 QA≥40%）",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 80,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band_axis_four_frozen_six_subset3500_ep80_seed17_qa40\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band_axis_four_frozen_six_subset3500_ep80_seed17_qa40\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band_axis_four_frozen_six_subset3500_ep80_seed17_qa40\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\band_axis_four_frozen_six_subset3500_ep80_seed17_qa40\\run.json",
+      "viewer_run_id": "bfefd2802bb14463a598024ae41704b5",
+      "aliases": []
+    },
+    "band_axis_four_random_six_subset3500_ep80_seed17_qa40": {
+      "name": "逐波段描述器－4尺度随机全图空间块－逐波段尺度拼接、保留波段轴解码（六组相加）－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版（逐波段 QA≥40%）",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 80,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band_axis_four_random_six_subset3500_ep80_seed17_qa40\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band_axis_four_random_six_subset3500_ep80_seed17_qa40\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band_axis_four_random_six_subset3500_ep80_seed17_qa40\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\band_axis_four_random_six_subset3500_ep80_seed17_qa40\\run.json",
+      "viewer_run_id": "d7bafc138ef746c6bf721267e3d44cb5",
+      "aliases": []
+    },
+    "band_axis_patch16_width256_six_subset3500_ep80_seed17_qa40": {
+      "name": "逐波段描述器－16×16 Patch（256→256）－单尺度冻结空间层－保留波段轴、六组相加－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版（逐波段 QA≥40%）",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 80,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band_axis_patch16_width256_six_subset3500_ep80_seed17_qa40\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band_axis_patch16_width256_six_subset3500_ep80_seed17_qa40\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band_axis_patch16_width256_six_subset3500_ep80_seed17_qa40\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\band_axis_patch16_width256_six_subset3500_ep80_seed17_qa40\\run.json",
+      "viewer_run_id": "ad04bc0396774b23973b1cd8aa070c46",
+      "aliases": []
+    },
+    "band_axis_six_subset3500_ep50_seed17_qa40": {
+      "name": "新基线｜逐波段描述器－冻结空间基线块×2－保留波段轴解码（六组相加）－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版（逐波段 QA≥40%）",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 50,
+      "role": "正式基线",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band_axis_six_subset3500_ep50_seed17_qa40\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band_axis_six_subset3500_ep50_seed17_qa40\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band_axis_six_subset3500_ep50_seed17_qa40\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\band_axis_six_subset3500_ep50_seed17_qa40\\run.json",
+      "viewer_run_id": "ddc41f7b57a5497c81e3ffd87cc610a4",
+      "aliases": [
+        "逐波段描述器投影－冻结空间基线块×2－保留波段轴解码、六组相加－A25%"
+      ],
+      "baseline_stage": "新基线｜逐波段描述器－冻结空间基线块×2－保留波段轴解码（六组相加）－A25%"
+    },
+    "band_axis_six_subset3500_ep80_seed17_qa40": {
+      "name": "新基线｜逐波段描述器－冻结空间基线块×2－保留波段轴解码（六组相加）－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版（逐波段 QA≥40%）",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 80,
+      "role": "正式基线",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band_axis_six_subset3500_ep80_seed17_qa40\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band_axis_six_subset3500_ep80_seed17_qa40\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band_axis_six_subset3500_ep80_seed17_qa40\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\band_axis_six_subset3500_ep80_seed17_qa40\\run.json",
+      "viewer_run_id": "5349bdc107ac4e5c8e73164de03fdf34",
+      "aliases": [],
+      "baseline_stage": "新基线｜逐波段描述器－冻结空间基线块×2－保留波段轴解码（六组相加）－A25%"
+    },
+    "band_axis_swinl_full_six_subset3500_ep80_seed17_qa40": {
+      "name": "逐波段描述器－Swin-L 冻结空间层 2/2/18/2－四尺度保留波段轴、六组相加－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版（逐波段 QA≥40%）",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 80,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band_axis_swinl_full_six_subset3500_ep80_seed17_qa40\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band_axis_swinl_full_six_subset3500_ep80_seed17_qa40\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band_axis_swinl_full_six_subset3500_ep80_seed17_qa40\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\band_axis_swinl_full_six_subset3500_ep80_seed17_qa40\\run.json",
+      "viewer_run_id": "9542cad9b6004ca3a0302703e2a1d45f",
+      "aliases": []
+    },
+    "band_axis_swinl_one_six_subset3500_ep80_seed17_qa40": {
+      "name": "逐波段描述器－Swin-L 冻结空间层 1/1/1/1－四尺度保留波段轴、六组相加－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版（逐波段 QA≥40%）",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 80,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band_axis_swinl_one_six_subset3500_ep80_seed17_qa40\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band_axis_swinl_one_six_subset3500_ep80_seed17_qa40\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band_axis_swinl_one_six_subset3500_ep80_seed17_qa40\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\band_axis_swinl_one_six_subset3500_ep80_seed17_qa40\\run.json",
+      "viewer_run_id": "e31b91ddf02f4c198b6ba21bc86fa1cc",
+      "aliases": []
+    },
+    "band_axis_three_frozen_six_subset3500_ep80_seed17_qa40": {
+      "name": "逐波段描述器－3尺度冻结空间块－逐波段尺度拼接、保留波段轴解码（六组相加）－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版（逐波段 QA≥40%）",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 80,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band_axis_three_frozen_six_subset3500_ep80_seed17_qa40\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band_axis_three_frozen_six_subset3500_ep80_seed17_qa40\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band_axis_three_frozen_six_subset3500_ep80_seed17_qa40\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\band_axis_three_frozen_six_subset3500_ep80_seed17_qa40\\run.json",
+      "viewer_run_id": "92c618f4811649ca9eb59c5f2f84f09f",
+      "aliases": []
+    },
+    "joint_ab1_band192_subset50_seed17_s2_spatial_v1": {
+      "name": "逐波段描述器－光谱空间基线块×2－单头合并解码－A＋B1",
+      "dataset": "子集｜2,000 训练／272 验证｜补充物理信息版",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\joint_ab1_band192_subset50_seed17_s2_spatial_v1\\joint\\status.json",
+      "identity": "training-runs\\pd_here\\joint_ab1_band192_subset50_seed17_s2_spatial_v1\\joint\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\joint_ab1_band192_subset50_seed17_s2_spatial_v1\\joint\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\joint_ab1_band192_subset50_seed17_s2_spatial_v1\\run.json",
+      "viewer_run_id": "a052e3e5700d4bfb8f36f522e465d411",
+      "aliases": []
+    },
+    "joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17": {
+      "name": "冻结空间层－六组相加－A 95%＋B1 5%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17\\joint\\status.json",
+      "identity": "training-runs\\pd_here\\joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17\\joint\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17\\joint\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17\\run.json",
+      "viewer_run_id": "398610d421044b0e9d5bb6c9912b71d3",
+      "aliases": []
+    },
+    "joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17_scratch": {
+      "name": "冻结空间层－六组相加－A 95%＋B1 5%（从头训练）",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17_scratch\\joint\\status.json",
+      "identity": "training-runs\\pd_here\\joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17_scratch\\joint\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17_scratch\\joint\\best_A.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17_scratch\\run.json",
+      "viewer_run_id": "6763f69264aa426e9c4d1eff7c807364",
+      "aliases": []
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_full30000_multisat_ep300_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码（单头维度六倍，六组相加）－A整块遮盖25%",
+      "dataset": "全量｜30,000 训练／811 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-full-30000-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 300,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full30000_multisat_ep300_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full30000_multisat_ep300_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full30000_multisat_ep300_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_full30000_multisat_ep300_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1\\run.json",
+      "viewer_run_id": "2c01b80f257b4387bb8c5f21ee20d955",
+      "aliases": [
+        "30000全量300轮｜逐波段描述器｜冻结官方DINOv2-S第1、2层同波段空间块｜合并解码｜A25%｜单头维度六倍（384→384，六组相加）"
+      ],
+      "baseline_stage": "冻结空间基线块×2－合并解码（六组相加）"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "全量｜10,099 训练／273 验证｜补充物理信息版",
+      "dataset_id": "pd-here-full-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 300,
+      "role": "前代基线",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1\\run.json",
+      "viewer_run_id": "039220564a14455daef5320f6beb1635",
+      "aliases": [
+        "全量300轮｜逐波段192→256→4096｜关系融合｜S2空间响应v1｜A25%"
+      ],
+      "baseline_stage": "新基线"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "前代基线",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1\\run.json",
+      "viewer_run_id": "5de62c1b3cff47b3ac9a1bb99ce9482a",
+      "aliases": [
+        "新基线-冻结空间头"
+      ],
+      "baseline_stage": "新基线-冻结空间头"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum12_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码（384→768，十二组相加）－A整块遮盖25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum12_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum12_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum12_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum12_s2_spatial_v1\\run.json",
+      "viewer_run_id": "0d5ed7e94d1447a8a5af5fe4920218df",
+      "aliases": [
+        "3500子集50轮｜逐波段描述器｜冻结官方DINOv2-S第1、2层同波段空间块｜合并解码｜A25%｜单头维度十二倍（384→768，十二组相加）"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_decoder796_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码（两层空间Decoder 796维）（单头维度六倍，六组相加）－A整块遮盖25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_decoder796_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_decoder796_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_decoder796_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_decoder796_s2_spatial_v1\\run.json",
+      "viewer_run_id": "05f0a664828d42c0bfa3f0dda2165148",
+      "aliases": [
+        "3500子集50轮｜逐波段描述器｜冻结官方DINOv2-S第1、2层同波段空间块｜合并解码｜A25%｜单头维度六倍（384→384，六组相加）｜两层空间Decoder 796维"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_patch_edges_s2_spatial_v1": {
+      "name": "新基线-冻结空间头－六组相加－A25%（像元与块内差值）",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_patch_edges_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_patch_edges_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_patch_edges_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_patch_edges_s2_spatial_v1\\run.json",
+      "viewer_run_id": "9ebaac2b4aa9441f8af3ee8c8b920abd",
+      "aliases": [
+        "3500子集50轮｜逐波段描述器｜冻结官方DINOv2-S第1、2层同波段空间块｜合并解码｜A25%｜隐藏块内相邻像元差值监督｜单头维度六倍（384→384，六组相加）"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码（单头维度六倍，六组相加）－A整块遮盖25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1\\run.json",
+      "viewer_run_id": "10538a3d051240f997e741b0537be069",
+      "aliases": [
+        "3500子集50轮｜逐波段描述器｜冻结官方DINOv2-S第1、2层同波段空间块｜合并解码｜A25%｜单头维度六倍（384→384，六组相加）"
+      ],
+      "baseline_stage": "冻结空间基线块×2－合并解码（六组相加）"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码（单头维度六倍，六组相加）－A整块遮盖25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版（逐波段 QA≥40%）",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40\\run.json",
+      "viewer_run_id": "8ac617c9f21d49258796b250d3c2ba9b",
+      "aliases": [],
+      "baseline_stage": "冻结空间基线块×2－合并解码（六组相加）"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码（单头维度翻倍，两组相加）－A整块遮盖25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1\\run.json",
+      "viewer_run_id": "0f516bf3244a4bee83fc8e1c71fda36e",
+      "aliases": [
+        "3500子集50轮｜逐波段描述器｜冻结官方DINOv2-S第1、2层同波段空间块｜合并解码｜A25%｜单头维度翻倍（384→128，两组相加）"
+      ],
+      "baseline_stage": "新基线-冻结空间头-双头相加"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep80_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码（单头维度六倍，六组相加）－A整块遮盖25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版（逐波段 QA≥40%）",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 80,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep80_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep80_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep80_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep80_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40\\run.json",
+      "viewer_run_id": "c14198dabea746a7b84cb3f869fef97c",
+      "aliases": [],
+      "baseline_stage": "冻结空间基线块×2－合并解码（六组相加）"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "前代基线",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2\\run.json",
+      "viewer_run_id": "33910620700042e88cd47ec9d037c680",
+      "aliases": [
+        "子集50轮｜逐波段描述器｜冻结官方DINOv2-S第1、2层同波段空间块｜合并解码｜A25%",
+        "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码－A整块遮盖25%",
+        "新基线-冻结空间头"
+      ],
+      "baseline_stage": "新基线-冻结空间头"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-merge-before-space2_patch_edges_s2_spatial_v1": {
+      "name": "新基线-冻结空间头（第二次跨波段后合并）－单头像元解码－A25%（像元与块内邻接差值 MSE）",
+      "dataset": "子集｜2,000 训练／272 验证｜补充物理信息版",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-merge-before-space2_patch_edges_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-merge-before-space2_patch_edges_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-merge-before-space2_patch_edges_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-merge-before-space2_patch_edges_s2_spatial_v1\\run.json",
+      "viewer_run_id": "194e622557454856bbe8b44c1d10da66",
+      "aliases": [
+        "子集50轮｜逐波段描述器｜冻结官方DINOv2-S第1、2层同波段空间块，第二次跨波段后合并｜合并解码｜A25%｜隐藏块内相邻像元差值监督"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_s2_spatial_v1": {
+      "name": "新基线-冻结空间头－单头像元解码－A25%（像元与块内邻接差值 MSE）",
+      "dataset": "子集｜2,000 训练／272 验证｜补充物理信息版",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_s2_spatial_v1\\run.json",
+      "viewer_run_id": "a5aa92de71094eb5b30c68cf49736fc5",
+      "aliases": [
+        "子集50轮｜逐波段描述器｜冻结官方DINOv2-S第1、2层同波段空间块｜合并解码｜A25%｜隐藏块内相邻像元差值监督"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_seams_s2_spatial_v1": {
+      "name": "新基线-冻结空间头－单头像元解码－A25%（像元、块内与隐藏块接缝差值 MSE）",
+      "dataset": "子集｜2,000 训练／272 验证｜补充物理信息版",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_seams_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_seams_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_seams_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_seams_s2_spatial_v1\\run.json",
+      "viewer_run_id": "67de3dce1fc943cbab78aab31a2b0ef1",
+      "aliases": [
+        "子集50轮｜逐波段描述器｜冻结官方DINOv2-S第1、2层同波段空间块｜合并解码｜A25%｜隐藏块内相邻像元差值监督＋隐藏块接缝差值监督"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜补充物理信息版",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "前代基线",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1\\run.json",
+      "viewer_run_id": "a6fae1ffafa143eab9a9e6b58bbf145e",
+      "aliases": [
+        "子集50轮｜逐波段描述器｜冻结官方DINOv2-S第1、2层同波段空间块｜合并解码｜A25%",
+        "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码－A整块遮盖25%",
+        "新基线-冻结空间头"
+      ],
+      "baseline_stage": "新基线-冻结空间头"
+    },
+    "patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17": {
+      "name": "全波段联合投影－标准 ViT-S 空间块×12－全波段联合解码－A整块遮盖25%",
+      "dataset": "全量｜30,000 训练／811 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-full-30000-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 300,
+      "role": "对照实验",
+      "state_at_sync": "RUNNING",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17\\run.json",
+      "viewer_run_id": "1e1654aa77924d1097031af977b13d81",
+      "aliases": []
+    },
+    "patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17_qa40": {
+      "name": "全波段联合投影－标准 ViT-S 空间块×12－全波段联合解码－A整块遮盖25%",
+      "dataset": "全量｜30,000 训练／811 验证｜多卫星补充物理信息版（逐波段 QA≥40%）",
+      "dataset_id": "pd-here-full-30000-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 300,
+      "role": "对照实验",
+      "state_at_sync": "RUNNING",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17_qa40\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17_qa40\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17_qa40\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17_qa40\\run.json",
+      "viewer_run_id": "a4f9534b38a84314817080e12c8fbb54",
+      "aliases": []
+    },
+    "patch8_tokenMAE25_standard_vits12_allbands_full300_seed17_restart01": {
+      "name": "全波段联合投影－标准 ViT-S 空间块×12－全波段联合解码－A整块遮盖25%",
+      "dataset": "全量｜10,099 训练／273 验证｜原数据版",
+      "dataset_id": "pd-here-full-original",
+      "seed": 17,
+      "epochs": 300,
+      "role": "全量 A 重建对照",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full300_seed17_restart01\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full300_seed17_restart01\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full300_seed17_restart01\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_standard_vits12_allbands_full300_seed17_restart01\\run.json",
+      "viewer_run_id": "18deaf6401b346f684da5aa7b826c978",
+      "aliases": [
+        "全量｜标准 ViT-S/8｜全波段联合投影｜12层空间注意力｜A25% MAE｜独立重训"
+      ]
+    },
+    "six_group_holdout_b06_subset3500_seed17": {
+      "name": "逐波段描述器投影－光谱空间块×2（冻结 DINOv2）－六组相加合并解码－A95%＋B1 5%（留出 B06，权重比例）",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\six_group_holdout_b06_subset3500_seed17\\trial\\status.json",
+      "identity": "training-runs\\pd_here\\six_group_holdout_b06_subset3500_seed17\\trial\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\six_group_holdout_b06_subset3500_seed17\\trial\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\six_group_holdout_b06_subset3500_seed17\\run.json",
+      "viewer_run_id": "c2e1fd45ddb941d09431af83701b152e",
+      "aliases": [
+        "留出Sentinel-2 B06的A95%与B1 5%"
+      ]
+    },
+    "six_group_native_bandpass_subset3500_seed17": {
+      "name": "逐波段描述器投影－光谱空间块×2（冻结 DINOv2）－六组相加合并解码－A25%（原生40米低频与残差高频）",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\six_group_native_bandpass_subset3500_seed17\\trial\\status.json",
+      "identity": "training-runs\\pd_here\\six_group_native_bandpass_subset3500_seed17\\trial\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\six_group_native_bandpass_subset3500_seed17\\trial\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\six_group_native_bandpass_subset3500_seed17\\run.json",
+      "viewer_run_id": "25ae4951007e44b3906ea56eef71299c",
+      "aliases": [
+        "原生40米低频与残差高频"
+      ]
+    },
+    "six_group_native_edge_subset3500_seed17": {
+      "name": "逐波段描述器投影－光谱空间块×2（冻结 DINOv2）－六组相加合并解码－A25%（原生10／20米块内差值）",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\six_group_native_edge_subset3500_seed17\\trial\\status.json",
+      "identity": "training-runs\\pd_here\\six_group_native_edge_subset3500_seed17\\trial\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\six_group_native_edge_subset3500_seed17\\trial\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\six_group_native_edge_subset3500_seed17\\run.json",
+      "viewer_run_id": "cecb1e5dcde649008205fa803c810631",
+      "aliases": [
+        "原生10/20米块内差值"
+      ]
+    },
+    "six_single_subset3500_ep100_seed17": {
+      "name": "逐波段描述器投影－单尺度冻结空间块×2－六组相加－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 100,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\six_single_subset3500_ep100_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\six_single_subset3500_ep100_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\six_single_subset3500_ep100_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\six_single_subset3500_ep100_seed17\\run.json",
+      "viewer_run_id": "4740f4997cdb4267ac7e6f5692126744",
+      "aliases": [],
+      "baseline_stage": "冻结空间基线块×2－合并解码（六组相加）"
+    }
+  },
+  "planned_protocols": {
+    "scale_mae_frequency": {
+      "state": "completed",
+      "adopt_frequency_supervision": false,
+      "decision_scope": "当前双头像元读出与低频 MSE＋0.02×高频 MAE；评价目标为独立足迹边界。其他频率目标与架构仍待验证。",
+      "decision": "training-runs/pd_here/band192_frequency_pair_subset50_seed17/decision.json",
+      "name": "原生低高频双头训练对照",
+      "control": "same encoder, native QA and common full-resolution readout evaluation",
+      "budget": "seed17 / 2000 TRAIN / 272 VAL / A25% / 50 epochs / 3150 optimizer updates",
+      "reference": "https://arxiv.org/abs/2212.14532",
+      "requires": "after GPU0 twolevel pair evaluation, target-GPU isolation, numerical equivalence and repeated real-batch benchmark per arm",
+      "arms": [
+        "band192_dualhead_subset50_seed17_pixel",
+        "band192_dualhead_subset50_seed17_frequency"
+      ],
+      "runner": "scripts/train_pd_here_frequency_pair.py",
+      "reporter": "scripts/report_pd_here_frequency_pair.py",
+      "queue": "training-runs/pd_here/band192_frequency_pair_subset50_seed17/queue_state.json"
+    },
+    "full200_top3": {
+      "state": "subset_frequency_decided_pending_unified_top3_ranking",
+      "distinct_models": 3,
+      "epochs": 200,
+      "criteria": "docs/RESULTS.md#子集筛选与全量晋级",
+      "requires": "completed matched subset evaluation, recipe decision, model-specific throughput replay",
+      "data_release_decision": "training-runs/pd_here/band192_full_A_physics_pair_seed17/full300_result.json",
+      "dataset_id": "pd-here-full-s2-spatial-v1"
+    },
+    "scale_mae_bandpass": {
+      "name": "新基线单头／独立双头的 Scale-MAE 频率监督",
+      "state": "completed",
+      "dataset_id": "pd-here-subset-original",
+      "control": "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256",
+      "arms": [
+        "band192_dualhead_subset50_seed17_scale_single",
+        "band192_dualhead_subset50_seed17_scale_dual"
+      ],
+      "budget": "seed17 / 2000 TRAIN / 272 VAL / A25% / 50 epochs / 3150 optimizer updates",
+      "targets": "112x112 QA area low L2 + 224x224 high L1; high residual subtracts the bilinear upsampling of a 7x7 QA area average",
+      "adoption": "Versus new baseline at best common val_A: source-stratified paired parent 95% lower bound > 0 on independent-footprint gradient correlation and mean paired hidden pixel MSE difference <= 0.",
+      "runner": "scripts/train_pd_here_frequency_pair.py --scale",
+      "reporter": "scripts/report_pd_here_frequency_pair.py --scale",
+      "artifacts": "training-runs/pd_here/band192_scale_targets_subset50_seed17",
+      "adopt_frequency_supervision": false,
+      "decision": "training-runs/pd_here/band192_scale_targets_subset50_seed17/decision.json"
+    },
+    "frozen_spatial_scale_single_subset": {
+      "state": "completed",
+      "dataset_id": "pd-here-subset-original",
+      "controls": [
+        "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256",
+        "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2",
+        "band192_dualhead_subset50_seed17_scale_single"
+      ],
+      "new_arm": "frozen DINOv2 blocks 1 and 2 / single-head Scale-MAE targets",
+      "design": "docs/DESIGN.md",
+      "epochs": 50,
+      "updates": 3150,
+      "seed": 17,
+      "selection": "minimum val_A",
+      "evaluation": "paired MSE, independent gradient correlation, both single-factor contrasts and factorial interaction",
+      "run_tag": "band192_frozen_dinov2_scale_single_subset50_seed17",
+      "reporter": "scripts/report_pd_here_combined_trials.py",
+      "decision": "training-runs/pd_here/band192_frozen_dinov2_scale_single_subset50_seed17/comparison/result.json",
+      "adopt_for_default": false
+    },
+    "joint_fixed_gradient_ratio_subset": {
+      "state": "completed",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "initial_full_A_epoch": 110,
+      "equal_weight_control": "joint_ab1_band192_subset50_seed17_s2_spatial_v1",
+      "design": "docs/DESIGN.md",
+      "calibration": "scripts/probe_pd_here_joint_gradient_scale.py",
+      "epochs": 50,
+      "updates": 3150,
+      "seed": 17,
+      "selection": "minimum equal mean of val_A and val_B1",
+      "run_tag": "joint_ab1_band192_gradient_ratio_subset50_seed17_s2_spatial_v1",
+      "reporter": "scripts/report_pd_here_combined_trials.py",
+      "fixed_weight_A": 0.9227362503195209,
+      "fixed_weight_B1": 0.07726374968047912,
+      "decision": "training-runs/pd_here/joint_ab1_band192_gradient_ratio_subset50_seed17_s2_spatial_v1/comparison/result.json",
+      "default_joint_weights": [
+        0.5,
+        0.5
+      ]
+    },
+    "frozen_spatial_sum_heads_subset": {
+      "state": "completed",
+      "arms": {
+        "00": "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1",
+        "10": "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1",
+        "01": "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_sum_heads_s2_spatial_v1",
+        "11": "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1"
+      },
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "updates": 3150,
+      "selection": "minimum val_A",
+      "criteria": "11-00 independent native footprint gradient correlation 95% lower bound > 0 and mean paired masked MSE difference <= 0; report 11-10, 11-01 and interaction",
+      "reporter": "scripts/report_pd_here_combined_trials.py auto --s2-spatial --sum-heads",
+      "runner": "scripts/train_pd_here_token_mae.py",
+      "artifacts": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1/comparison",
+      "adopt_as_baseline": false,
+      "decision": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1/comparison/result.json",
+      "summary": "组合相对新基线降低 A 验证 MSE，独立边界梯度相关的配对区间跨零。"
+    },
+    "frozen_dinov2_both_axes_subset": {
+      "state": "completed",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "reference_run": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1/token_A",
+      "run_tag": "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-both-axes_s2_spatial_v1",
+      "seed": 17,
+      "epochs": 50,
+      "updates": 3150,
+      "selection": "minimum validation A MSE",
+      "criteria": "positive lower 95% CI for independent-footprint gradient correlation and non-increasing paired MSE",
+      "reporter": "scripts/report_pd_here_combined_trials.py auto --s2-spatial --both-axes",
+      "adopt_as_baseline": false,
+      "decision": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-both-axes_s2_spatial_v1/comparison/result.json",
+      "summary": "冻结两轴且共享同轮权重时，272 景中有 261 景像元 MSE 增大，独立足迹边界梯度相关也下降。"
+    },
+    "frozen_spatial_patch_edges_subset": {
+      "state": "completed",
+      "reference_run": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1/token_A",
+      "run_tag": "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_s2_spatial_v1",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "epochs": 50,
+      "updates": 3150,
+      "seed": 17,
+      "objective": "per-parent hidden pixel MSE + 1.0 × within-patch horizontal/vertical valid pair first-difference MSE",
+      "selection": "minimum val_A",
+      "adoption": "paired independent-footprint gradient correlation 95% lower bound > 0 and paired overall pixel MSE difference <= 0",
+      "reporter": "scripts/report_pd_here_combined_trials.py auto --s2-spatial --patch-edges",
+      "meets_subset_criterion": true,
+      "decision": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_s2_spatial_v1/comparison/result.json",
+      "summary": "已确认的子集训练改进：在新基线-冻结空间头的像元 MSE 上增加块内邻接差值 MSE。",
+      "user_accepted_subset_improvement": true
+    },
+    "frozen_spatial_patch_seams_subset": {
+      "state": "completed",
+      "run_tag": "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_seams_s2_spatial_v1",
+      "reference_run": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_s2_spatial_v1/token_A",
+      "baseline_run": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1/token_A",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "updates": 3150,
+      "selection": "minimum val_A",
+      "objective": "pixel MSE + within-hidden-patch edge MSE + hidden-hidden touching seam difference MSE; unit weights",
+      "adoption": "vs accepted within-patch edge control: mean seam MSE decreases, paired independent gradient correlation lower 95% bound >0, overall paired MSE <=0",
+      "reporter": "scripts/report_pd_here_combined_trials.py auto --s2-spatial --patch-seams",
+      "meets_incremental_criterion": false,
+      "decision": "接缝监督未达到预定的增量采用条件，保留已确认的块内邻接差值配方。",
+      "criteria_result": {
+        "mse": true,
+        "seam_mse": true,
+        "independent_grad_corr": false
+      },
+      "summary": {
+        "best_epoch": 48,
+        "best_val_A": 0.0009876410476863384,
+        "direct_control_best_val_A": 0.001020957948639989,
+        "contrasts_vs_within_patch": {
+          "mse": {
+            "n": 272,
+            "delta": -3.353378012354155e-05,
+            "ci95": [
+              -8.302364922151222e-05,
+              1.5976386032267493e-05
+            ]
+          },
+          "seam_mse": {
+            "n": 272,
+            "delta": -0.00011847151716182225,
+            "ci95": [
+              -0.00016871806510049728,
+              -7.91995845910374e-05
+            ]
+          },
+          "independent_grad_corr": {
+            "n": 138,
+            "delta": -0.00597106006052285,
+            "ci95": [
+              -0.008253841233339053,
+              -0.003916344255661028
+            ]
+          }
+        }
+      },
+      "results": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_seams_s2_spatial_v1/comparison/result.json"
+    },
+    "merge_before_space2_subset": {
+      "state": "completed",
+      "run_tag": "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-merge-before-space2_patch_edges_s2_spatial_v1",
+      "reference_run": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_patch_edges_s2_spatial_v1/token_A",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "updates": 3150,
+      "objective": "masked_patch_pixel_and_edge_mse",
+      "selection": "minimum val_A",
+      "comparison": "same initialized parameters; compare throughput, validation MSE, FLAIR and remaining validation parents, independent/shared gradient correlation",
+      "results": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-merge-before-space2_patch_edges_s2_spatial_v1/comparison/result.json",
+      "best_val_A": 0.0010706114117056131,
+      "best_epoch": 45,
+      "median_seconds": 9.983600400009891
+    },
+    "subset3000_four_readouts": {
+      "state": "superseded_before_training",
+      "dataset_id": "pd-here-subset3000-multisat-s2-spatial-v1",
+      "members": "outputs/pd_here_s60/subset3000_multisat_seed17/members.json",
+      "targets": "outputs/pd_here_s60/subset3000_multisat_seed17/token_targets.json",
+      "selection": "minimum validation A pixel MSE on 408 parents; separately report original 272",
+      "seed": 17,
+      "epochs": 50,
+      "updates": 4700,
+      "objective": "A25% masked pixel MSE",
+      "arms": [
+        {
+          "name": "新基线",
+          "args": []
+        },
+        {
+          "name": "新基线-冻结空间头",
+          "args": [
+            "--descriptor-trial",
+            "frozen-dinov2"
+          ]
+        },
+        {
+          "name": "新基线-冻结空间头-单头维度翻倍（两组相加）",
+          "args": [
+            "--descriptor-trial",
+            "frozen-dinov2",
+            "--sum-heads"
+          ]
+        },
+        {
+          "name": "新基线-冻结空间头-384维单头（六组相加）",
+          "args": [
+            "--descriptor-trial",
+            "frozen-dinov2",
+            "--sum-six"
+          ]
+        }
+      ],
+      "common_args": [
+        "2",
+        "auto",
+        "--multisat",
+        "--s2-spatial",
+        "--v4-descriptor",
+        "--gain-mode",
+        "band192-hidden256"
+      ],
+      "successor": "subset3500_four_readouts"
+    },
+    "subset3500_four_readouts": {
+      "state": "completed",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "members": "outputs/pd_here_s60/subset3500_multisat_seed17/members.json",
+      "targets": "outputs/pd_here_s60/subset3500_multisat_seed17/token_targets.json",
+      "selection": "Complete 4 x 50 epochs, rank minimum 408-parent validation A MSE, then epoch-50 validation A MSE, then registered order. Original 272 reported separately. Train winning architecture from scratch for 300 epochs on full release.",
+      "seed": 17,
+      "epochs": 50,
+      "updates": 5500,
+      "objective": "A25% masked pixel MSE",
+      "arms": [
+        {
+          "name": "新基线",
+          "args": []
+        },
+        {
+          "name": "新基线-冻结空间头",
+          "args": [
+            "--descriptor-trial",
+            "frozen-dinov2"
+          ]
+        },
+        {
+          "name": "新基线-冻结空间头-单头维度翻倍（两组相加）",
+          "args": [
+            "--descriptor-trial",
+            "frozen-dinov2",
+            "--sum-heads"
+          ]
+        },
+        {
+          "name": "新基线-冻结空间头-384维单头（六组相加）",
+          "args": [
+            "--descriptor-trial",
+            "frozen-dinov2",
+            "--sum-six"
+          ]
+        }
+      ],
+      "common_args": [
+        "2",
+        "auto",
+        "--multisat",
+        "--s2-spatial",
+        "--v4-descriptor",
+        "--gain-mode",
+        "band192-hidden256"
+      ],
+      "next_full_epochs": 300,
+      "full_train": 30000,
+      "full_val": 811,
+      "comparison": "training-runs\\pd_here\\subset3500_multisat_comparison_seed17\\result.json",
+      "selection_file": "training-runs\\pd_here\\subset3500_multisat_comparison_seed17\\selection.json",
+      "selected_model": "新基线-冻结空间头-384维单头（六组相加）"
+    },
+    "subset3500_decoder796": {
+      "state": "completed",
+      "run_tag": "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_decoder796_s2_spatial_v1",
+      "reference_run": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1/token_A",
+      "epochs": 50,
+      "updates": 5500,
+      "train": 3500,
+      "validation": 408,
+      "seed": 17,
+      "selection": "minimum validation A pixel MSE",
+      "readout": "six groups of 64 summed; 15→384 target modulation",
+      "width": 796,
+      "attention_heads": 6,
+      "attention_inner_width": 816,
+      "ffn_width": 3184,
+      "result": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_decoder796_s2_spatial_v1/comparison/result.json",
+      "best_epoch": 49,
+      "best_val_A": 0.000906249915715307,
+      "last_val_A": 0.0009669651044532657
+    },
+    "subset3500_no_target_mod": {
+      "state": "completed",
+      "run_tag": "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_no_target_mod_s2_spatial_v1",
+      "reference_run": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1\\token_A",
+      "epochs": 50,
+      "updates": 5500,
+      "train": 3500,
+      "validation": 408,
+      "seed": 17,
+      "target_band_modulation": false,
+      "selection": "minimum validation A MSE",
+      "result": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_no_target_mod_s2_spatial_v1/comparison/result.json",
+      "best_epoch": 44,
+      "best_val_A": 0.008757097646594048,
+      "last_val_A": 0.008884224109351635,
+      "tied_band_mse_floor": 0.008126814289278842
+    },
+    "subset3500_twelve_pixel_groups": {
+      "state": "completed",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "updates": 5500,
+      "objective": "A25% masked pixel MSE",
+      "control": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1\\token_A",
+      "run": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum12_s2_spatial_v1\\token_A",
+      "entry": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum12_s2_spatial_v1\\source\\train_pd_here_token_mae.py",
+      "args": [
+        "2",
+        "auto",
+        "--multisat",
+        "--s2-spatial",
+        "--v4-descriptor",
+        "--gain-mode",
+        "band192-hidden256",
+        "--descriptor-trial",
+        "frozen-dinov2",
+        "--sum-twelve"
+      ],
+      "design": "Decoder width 384; expand only the final affine projection from 384 outputs (6 x 64) to 768 outputs (12 x 64); same initial predictions",
+      "selection": "minimum validation A MSE on 408 parents; paired common272 and independent-footprint gradients",
+      "queue": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum12_s2_spatial_v1\\source\\run_after_acceleration.py",
+      "result": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum12_s2_spatial_v1\\comparison\\result.json",
+      "gallery": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum12_s2_spatial_v1\\comparison\\gallery.md",
+      "best_epoch": 44,
+      "best_val_mse": 0.0008033039630390704,
+      "classification": "subset gains at epoch 50 and on FLAIR-HUB S2; overall best-weight paired MSE interval includes zero"
+    },
+    "subset3500_sum6_edges": {
+      "state": "completed",
+      "run_tag": "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_patch_edges_s2_spatial_v1",
+      "reference_run": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1/token_A",
+      "epochs": 50,
+      "updates": 5500,
+      "seed": 17,
+      "selection": "minimum val_A",
+      "objective": "A pixel MSE + within-patch edge MSE",
+      "result": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_patch_edges_s2_spatial_v1/comparison/result.json",
+      "meets_subset_criterion": false
+    },
+    "subset3500_sum6_joint95_scratch": {
+      "state": "completed",
+      "run_tag": "joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17_scratch",
+      "control": "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1",
+      "initial_model_sha256": "156dad0a8a9ad4ec7e992440606126e7d9d6b5b2fe0eadbd67f63933c44f717a",
+      "initialization": "seed17, identical trainable initialization and frozen DINOv2 blocks to the pure A control",
+      "epochs": 50,
+      "updates": 5500,
+      "seed": 17,
+      "weight_A": 0.95,
+      "weight_B1": 0.05,
+      "selection": "minimum val_A, plus last epoch and separate B1 metrics",
+      "best_A_epoch": 49,
+      "best_val_A": 0.000839171523693949,
+      "last_val_A": 0.0011544112348929048,
+      "comparison": "training-runs/pd_here/joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17_scratch/comparison/result.json",
+      "checkpoint": "training-runs/pd_here/joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17_scratch/joint/best_A.pt"
+    },
+    "subset3500_sum6_joint95": {
+      "state": "completed",
+      "run_tag": "joint_ab1_subset3500_multisat_frozen_dinov2_sum6_a95_b05_seed17",
+      "source": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1/token_A/best.pt",
+      "source_epoch": 45,
+      "epochs": 50,
+      "updates": 5500,
+      "seed": 17,
+      "weight_A": 0.95,
+      "weight_B1": 0.05,
+      "selection": "minimum mean of val_A and val_B1; report A-weighted optimum as well"
+    },
+    "six_native_and_holdout_subset3500": {
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs_per_training_arm": 50,
+      "training_parents": 3500,
+      "validation_parents": 408,
+      "updates_per_arm": 5500,
+      "frozen_probe": {
+        "state": "completed",
+        "result": "training-runs\\pd_here\\six_stage_edge_location_multisat_seed17\\summary.csv",
+        "pairs": "training-runs\\pd_here\\six_stage_edge_location_multisat_seed17\\paired.json",
+        "code": "scripts/probe_pd_here_six_stages.py"
+      },
+      "training_entry": "scripts/run_pd_here_six_native_trials.py",
+      "queue": "scripts/queue_pd_here_six_native_trials.py",
+      "paired_evaluation": "scripts/report_pd_here_six_native_trials.py",
+      "working_readout": "frozen DINOv2 spatial; six summed pixel groups",
+      "arms": [
+        {
+          "name": "native_edge",
+          "status": "training-runs\\pd_here\\six_group_native_edge_subset3500_seed17\\trial\\status.json",
+          "log": "training-runs\\pd_here\\six_native_trials_seed17\\native_edge.log",
+          "state": "completed",
+          "epochs": 50,
+          "updates": 5500,
+          "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6-native_edge",
+          "checkpoint": "training-runs\\pd_here\\six_group_native_edge_subset3500_seed17\\trial\\best.pt",
+          "last_checkpoint": "training-runs\\pd_here\\six_group_native_edge_subset3500_seed17\\trial\\last.pt",
+          "best_epoch": 49,
+          "best_validation_A": 0.0008634842233732343,
+          "last_validation_A": 0.0010267861653119326,
+          "evaluation": "training-runs\\pd_here\\six_group_native_edge_subset3500_seed17\\comparison\\result.json",
+          "gallery": "training-runs\\pd_here\\six_group_native_edge_subset3500_seed17\\comparison\\gallery.md",
+          "preflight": "training-runs\\pd_here\\six_group_native_edge_subset3500_seed17\\trial\\preflight.json",
+          "viewer_run_id": "cecb1e5dcde649008205fa803c810631",
+          "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\six_group_native_edge_subset3500_seed17\\run.json",
+          "source_viewer": "training-runs\\pd_here\\viewer_pending_trials\\six_group_native_edge_subset3500_seed17",
+          "scoring_scope": "full reference A validation panel; selected native MSI support for auxiliary metrics",
+          "paired_mse": {
+            "n": 408,
+            "delta": 5.6754825507988585e-05,
+            "ci95": [
+              -1.2584135053131439e-05,
+              0.00015140432474689027
+            ]
+          },
+          "paired_independent_grad_corr": {
+            "n": 242,
+            "delta": -0.0024175598420308727,
+            "ci95": [
+              -0.005483905154642785,
+              0.00035643847404110204
+            ]
+          }
+        },
+        {
+          "name": "native_bandpass",
+          "status": "training-runs\\pd_here\\six_group_native_bandpass_subset3500_seed17\\trial\\status.json",
+          "log": "training-runs\\pd_here\\six_native_trials_seed17\\native_bandpass.log",
+          "state": "completed",
+          "epochs": 50,
+          "updates": 5500,
+          "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6-native_bandpass",
+          "checkpoint": "training-runs\\pd_here\\six_group_native_bandpass_subset3500_seed17\\trial\\best.pt",
+          "last_checkpoint": "training-runs\\pd_here\\six_group_native_bandpass_subset3500_seed17\\trial\\last.pt",
+          "best_epoch": 46,
+          "best_validation_A": 0.0008425458217971027,
+          "last_validation_A": 0.0009302450343966484,
+          "evaluation": "training-runs\\pd_here\\six_group_native_bandpass_subset3500_seed17\\comparison\\result.json",
+          "gallery": "training-runs\\pd_here\\six_group_native_bandpass_subset3500_seed17\\comparison\\gallery.md",
+          "preflight": "training-runs\\pd_here\\six_group_native_bandpass_subset3500_seed17\\trial\\preflight.json",
+          "viewer_run_id": "25ae4951007e44b3906ea56eef71299c",
+          "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\six_group_native_bandpass_subset3500_seed17\\run.json",
+          "source_viewer": "training-runs\\pd_here\\viewer_pending_trials\\six_group_native_bandpass_subset3500_seed17",
+          "scoring_scope": "full reference A validation panel; selected native MSI support for auxiliary metrics",
+          "paired_mse": {
+            "n": 408,
+            "delta": 3.682479175762744e-05,
+            "ci95": [
+              -3.075319691026166e-05,
+              9.094450066703417e-05
+            ]
+          },
+          "paired_independent_grad_corr": {
+            "n": 242,
+            "delta": 0.002765165629679471,
+            "ci95": [
+              0.0003473285800895582,
+              0.006047396257733384
+            ]
+          }
+        },
+        {
+          "name": "holdout_b06",
+          "status": "training-runs\\pd_here\\six_group_holdout_b06_subset3500_seed17\\trial\\status.json",
+          "log": "training-runs\\pd_here\\six_native_trials_seed17\\holdout_b06.log",
+          "state": "completed",
+          "epochs": 50,
+          "updates": 5500,
+          "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6-holdout_b06",
+          "checkpoint": "training-runs\\pd_here\\six_group_holdout_b06_subset3500_seed17\\trial\\best.pt",
+          "last_checkpoint": "training-runs\\pd_here\\six_group_holdout_b06_subset3500_seed17\\trial\\last.pt",
+          "best_epoch": 49,
+          "best_validation_A": 0.0008508803439326584,
+          "last_validation_A": 0.00092619116185233,
+          "evaluation": "training-runs\\pd_here\\six_group_holdout_b06_subset3500_seed17\\comparison\\result.json",
+          "gallery": "training-runs\\pd_here\\six_group_holdout_b06_subset3500_seed17\\comparison\\gallery.md",
+          "preflight": "training-runs\\pd_here\\six_group_holdout_b06_subset3500_seed17\\trial\\preflight.json",
+          "viewer_run_id": "c2e1fd45ddb941d09431af83701b152e",
+          "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\six_group_holdout_b06_subset3500_seed17\\run.json",
+          "source_viewer": "training-runs\\pd_here\\viewer_pending_trials\\six_group_holdout_b06_subset3500_seed17",
+          "scoring_scope": "retained bands for A/B1 curves; held B06 only evaluated after checkpoint selection",
+          "held_band_panel": {
+            "hidden_B06": {
+              "FLAIR-HUB S2": 162,
+              "Core S2": 48,
+              "SEN2VENUS": 4
+            },
+            "B06_source_predict_B05": {
+              "FLAIR-HUB S2": 162,
+              "Core S2": 48,
+              "SEN2VENUS": 4
+            }
+          }
+        }
+      ],
+      "eligibility": "Native auxiliary terms use confirmed MSI product grids matching 10/20 m GSD; same baseline pixel loss across all parents. Holdout excludes MSI B06 and documented 735–750 nm bands across products; EnMAP reserved.",
+      "selection": "minimum validation pixel A MSE within each arm; holdout selects on retained bands only. Compare native arms to six-group pixel control; report independent footprint gradients and 10/20 m scores.",
+      "state": "completed",
+      "evaluation_queue": "scripts/queue_pd_here_six_native_reports.py",
+      "held_band_evaluation": "scripts/report_pd_here_b06_holdout.py",
+      "early_visible_neighbor_readout": {
+        "state": "completed",
+        "scope": "frozen diagnostic",
+        "reference": "six_group_pixel_control_best",
+        "parents": 408,
+        "code": "scripts/probe_pd_here_early_neighbor.py",
+        "result": "training-runs\\pd_here\\six_early_neighbor_red_subset3500_seed17\\result.json",
+        "parent_scores": "training-runs\\pd_here\\six_early_neighbor_red_subset3500_seed17\\parents.csv",
+        "gallery": "training-runs\\pd_here\\six_early_neighbor_red_subset3500_seed17\\gallery.md"
+      },
+      "heldout_source_descriptor_paths": {
+        "state": "completed",
+        "scope": "frozen diagnostic",
+        "reference": "holdout_b06_best",
+        "parents": 214,
+        "code": "scripts/probe_pd_here_descriptor_paths.py",
+        "result": "training-runs\\pd_here\\six_group_holdout_b06_subset3500_seed17\\descriptor_paths\\result.json",
+        "parent_scores": "training-runs\\pd_here\\six_group_holdout_b06_subset3500_seed17\\descriptor_paths\\parents.csv"
+      }
+    },
+    "descriptor_downsample_multilevel_subset3500": {
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "training_parents": 3500,
+      "validation_parents": 408,
+      "seed": 17,
+      "epochs": 50,
+      "objective": "A25% pixel MSE",
+      "control": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1\\token_A",
+      "forward": "src/pd_here_s60/twolevel_mae.py",
+      "training_flag": "--descriptor-downsample",
+      "evaluation": "scripts/report_pd_here_six_native_trials.py descriptor_downsample auto",
+      "status": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_descdown_s2_spatial_v1\\token_A\\status.json",
+      "preflight": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_descdown_s2_spatial_v1\\token_A\\preflight.json",
+      "result": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_descdown_s2_spatial_v1\\comparison\\result.json",
+      "decision": "paired best A MSE and independent/shared footprint edge metrics versus frozen six-group control",
+      "state": "completed",
+      "best_epoch": 47,
+      "best_val_A": 0.0009583167848177254,
+      "last_val_A": 0.0011494908249005675,
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_descdown_s2_spatial_v1\\run.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_descdown_s2_spatial_v1\\token_A\\best.pt",
+      "gallery": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_descdown_s2_spatial_v1\\comparison\\gallery.md"
+    },
+    "descriptor_downsample_wide_pair_subset3500": {
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "training_parents": 3500,
+      "validation_parents": 408,
+      "seed": 17,
+      "epochs": 50,
+      "objective": "A25% pixel MSE",
+      "control": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1\\token_A",
+      "level_widths": [
+        384,
+        768
+      ],
+      "decoder_projections": [
+        [
+          384,
+          384
+        ],
+        [
+          768,
+          384
+        ]
+      ],
+      "first_block": "official DINOv2 ViT-S/14 block 0, frozen",
+      "second_block": "random trainable or official DINOv2 ViT-B/14 block 1 frozen; 12 heads",
+      "decision": "minimum validation A MSE, paired independent footprint gradient correlation and shared support; compare the two wide arms and existing six-group control",
+      "arms": {
+        "random": {
+          "status": "training-runs\\pd_here\\six_descdown_b768_random_subset3500_seed17\\token_A\\status.json",
+          "preflight": "training-runs\\pd_here\\six_descdown_b768_random_subset3500_seed17\\token_A\\preflight.json",
+          "result": "training-runs\\pd_here\\six_descdown_b768_random_subset3500_seed17\\comparison\\result.json",
+          "log": "training-runs\\pd_here\\six_descdown_b768_random_subset3500_seed17\\train.log",
+          "state": "completed",
+          "best_epoch": 48,
+          "best_A": 0.0010711114155128598,
+          "last_A": 0.0016118797939270735,
+          "viewer": "training-runs\\pd_here\\viewer_archive\\six_descdown_b768_random_subset3500_seed17\\run.json"
+        },
+        "frozen": {
+          "status": "training-runs\\pd_here\\six_descdown_b768_frozen_subset3500_seed17\\token_A\\status.json",
+          "preflight": "training-runs\\pd_here\\six_descdown_b768_frozen_subset3500_seed17\\token_A\\preflight.json",
+          "result": "training-runs\\pd_here\\six_descdown_b768_frozen_subset3500_seed17\\comparison\\result.json",
+          "log": "training-runs\\pd_here\\six_descdown_b768_frozen_subset3500_seed17\\train.log",
+          "state": "completed",
+          "best_epoch": 48,
+          "best_A": 0.0010700016282498837,
+          "last_A": 0.0013004690408706665,
+          "viewer": "training-runs\\pd_here\\viewer_archive\\six_descdown_b768_frozen_subset3500_seed17\\run.json"
+        }
+      },
+      "state": "completed",
+      "paired_result": "training-runs/pd_here/wide_spatial_pair_subset3500_seed17/paired.json"
+    },
+    "standard_vits8_full30000_multisat": {
+      "dataset_id": "pd-here-full-30000-multisat-s2-spatial-v1",
+      "model_id": "patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17",
+      "training_parents": 30000,
+      "validation_parents": 811,
+      "epochs": 300,
+      "seed": 17,
+      "objective": "A25% pixel MSE",
+      "budget_updates": 281400,
+      "queue": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17\\queue.ps1",
+      "queue_state": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17\\queue_state.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17\\token_A\\identity.json",
+      "status": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17\\token_A\\status.json",
+      "preflight": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17\\token_A\\preflight.json",
+      "comparison": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17\\comparison\\result.json",
+      "model_initial_sha256": "3d940a7efd9023de825bedae695d05a832f8eccfdb64317de113e53ba02b43c8",
+      "viewer": "training-runs\\pd_here\\viewer_patch8_spectral_spatial_mae\\patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17",
+      "reference_run": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full30000_multisat_ep300_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1\\token_A",
+      "decision": "compare best A validation pixel MSE, shared and independent footprint gradient correlations, centered errors and fixed reconstructions on the same 811 parents"
+    },
+    "multisat_scale_subset100_seed17": {
+      "phase": "subset",
+      "train_parents": 3500,
+      "validation_parents": 408,
+      "seed": 17,
+      "epochs": 100,
+      "optimizer_updates": 11000,
+      "mask": "A25%",
+      "initialization": "fresh seed17 with prescribed frozen official spatial blocks",
+      "queue": "training-runs/pd_here/scale_comparison_subset3500_ep100_seed17/queue.json",
+      "arms": {
+        "single": "training-runs/pd_here/six_single_subset3500_ep100_seed17/token_A",
+        "two_random": "training-runs/pd_here/six_two_random_subset3500_ep100_seed17/token_A",
+        "two_frozen": "training-runs/pd_here/six_two_frozen_subset3500_ep100_seed17/token_A",
+        "three_random": "training-runs/pd_here/six_three_random_subset3500_ep100_seed17/token_A",
+        "three_frozen": "training-runs/pd_here/six_three_frozen_subset3500_ep100_seed17/token_A"
+      },
+      "primary": "best val_A over 100 epochs; report last, common272, independent and shared footprint scores and timings",
+      "decoder_width": 384,
+      "readout": "six sums",
+      "preflight": "same-card masked forward/backward, zero-update replay on representative batches and cache benchmarking",
+      "state": "COMPLETED",
+      "report": "training-runs/pd_here/scale_comparison_subset3500_ep100_seed17/results.json",
+      "best_same_budget": "single",
+      "viewer_reference": "six_single_subset3500_ep100_seed17"
+    },
+    "band_axis_qa40_subset50_seed17": {
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "train": 3500,
+      "validation": 408,
+      "epochs": 50,
+      "seed": 17,
+      "objective": "A25%",
+      "members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+      "control": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40/token_A",
+      "trial": "training-runs/pd_here/band_axis_six_subset3500_ep50_seed17_qa40/token_A",
+      "comparison": "training-runs/pd_here/band_axis_six_subset3500_ep50_seed17_qa40/comparison",
+      "selection": "lowest validation A MSE per model; compare paired parents, footprint splits and fixed reconstructions",
+      "state": "completed",
+      "best_epoch": {
+        "control": 46,
+        "band_axis_qa40": 50
+      },
+      "best_val_A": {
+        "control": 0.000538481108378619,
+        "band_axis_qa40": 0.00039872125489637256
+      },
+      "result": "training-runs/pd_here/band_axis_six_subset3500_ep50_seed17_qa40/comparison/result.json"
+    },
+    "band_axis_scales_qa40_subset50_seed17": {
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+      "control": "training-runs/pd_here/band_axis_six_subset3500_ep50_seed17_qa40/token_A",
+      "trials": {
+        "two": "training-runs/pd_here/band_axis_two_frozen_six_subset3500_ep50_seed17_qa40/token_A",
+        "three": "training-runs/pd_here/band_axis_three_frozen_six_subset3500_ep50_seed17_qa40/token_A"
+      },
+      "seed": 17,
+      "train": 3500,
+      "validation": 408,
+      "epochs": 50,
+      "objective": "A25%",
+      "selection": "minimum validation A MSE; stratified paired parent differences and native footprint gradient correlation",
+      "state": "completed",
+      "summary": "training-runs/pd_here/band_axis_scales_subset50_seed17/summary.json",
+      "best_validation": {
+        "single": {
+          "epoch": 50,
+          "val_A": 0.00039872125489637256
+        },
+        "two": {
+          "epoch": 35,
+          "val_A": 0.0006334936479106545
+        },
+        "three": {
+          "epoch": 40,
+          "val_A": 0.00041547371074557304
+        }
+      }
+    },
+    "band_axis_scales_qa40_subset80_seed17": {
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+      "control": "training-runs/pd_here/band_axis_six_subset3500_ep80_seed17_qa40/token_A",
+      "trials": {
+        "three": "training-runs/pd_here/band_axis_three_frozen_six_subset3500_ep80_seed17_qa40/token_A",
+        "four": "training-runs/pd_here/band_axis_four_frozen_six_subset3500_ep80_seed17_qa40/token_A"
+      },
+      "seed": 17,
+      "train": 3500,
+      "validation": 408,
+      "epochs": 80,
+      "objective": "A25%",
+      "selection": "minimum validation A MSE; stratified paired parent differences and native footprint gradient correlation",
+      "state": "completed",
+      "summary": "training-runs/pd_here/band_axis_scales_subset80_seed17/summary.json",
+      "updates": 8800,
+      "initialization": "fresh seed17, no checkpoint resume from 50 epochs",
+      "frozen_spatial_by_grid": {
+        "single": [
+          "28 S.0",
+          "28 S.1"
+        ],
+        "three": [
+          "28 S.0",
+          "14 B.1",
+          "7 g.2"
+        ],
+        "four": [
+          "56 S.0",
+          "28 S.1",
+          "14 B.1",
+          "7 g.2"
+        ]
+      },
+      "execution_logs": "training-runs/pd_here/band_axis_scales_subset80_seed17",
+      "queue_order": [
+        "single and three on separately reserved GPUs",
+        "four on next free GPU",
+        "paired evaluations after matching 80-epoch checkpoints"
+      ],
+      "best_validation": {
+        "single": {
+          "epoch": 79,
+          "val_A": 0.0003621921641752124
+        },
+        "three": {
+          "epoch": 77,
+          "val_A": 0.0003770384064409882
+        },
+        "four": {
+          "epoch": 78,
+          "val_A": 0.00037525020889006555
+        }
+      }
+    },
+    "swinl_depth_qa40_subset80_seed17": {
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+      "control": "training-runs/pd_here/band_axis_six_subset3500_ep80_seed17_qa40/token_A",
+      "seed": 17,
+      "train": 3500,
+      "validation": 408,
+      "epochs": 80,
+      "updates": 8800,
+      "objective": "A25%",
+      "selection": "minimum validation A MSE; stratified paired parent differences and native footprint gradient correlation",
+      "state": "completed",
+      "trials": {
+        "one": "training-runs/pd_here/band_axis_swinl_one_six_subset3500_ep80_seed17_qa40/token_A",
+        "full": "training-runs/pd_here/band_axis_swinl_full_six_subset3500_ep80_seed17_qa40/token_A"
+      },
+      "depths": {
+        "one": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "full": [
+          2,
+          2,
+          18,
+          2
+        ]
+      },
+      "widths": [
+        192,
+        384,
+        768,
+        1536
+      ],
+      "weight_source": {
+        "source": "https://github.com/SwinTransformer/storage/releases/download/v1.0.0/swin_large_patch4_window7_224_22k.pth",
+        "sha256": "db16cf208a7ad48995efc1119ea825fb1592e6b4a26c543196ded8bcfbb0e848",
+        "bytes": 915979131
+      },
+      "experiment": "one learned spectral block per scale; frozen official spatial blocks and patch merging; matched trainable initialization and A masks",
+      "queue": "training-runs/pd_here/swinl_depth_subset80_seed17/queue.ps1",
+      "summary": "training-runs/pd_here/swinl_depth_subset80_seed17/summary.json",
+      "best_validation": {
+        "single": {
+          "epoch": 79,
+          "val_A": 0.0003621921641752124
+        },
+        "one": {
+          "epoch": 79,
+          "val_A": 0.0003227519919164479
+        },
+        "full": {
+          "epoch": 77,
+          "val_A": 0.0003191400319337845
+        }
+      }
+    },
+    "merged_vs_band_axis_qa40_subset80_seed17": {
+      "state": "completed",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+      "train": 3500,
+      "validation": 408,
+      "epochs": 80,
+      "updates": 8800,
+      "seed": 17,
+      "objective": "A25%",
+      "initialization": "from scratch; same initialization as merged QA40 50 epochs",
+      "initial_model_sha256": "156dad0a8a9ad4ec7e992440606126e7d9d6b5b2fe0eadbd67f63933c44f717a",
+      "historical_merged": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40/token_A",
+      "merged": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep80_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40/token_A",
+      "band_axis": "training-runs/pd_here/band_axis_six_subset3500_ep80_seed17_qa40/token_A",
+      "queue": "training-runs/pd_here/merged_vs_band_axis_subset80_seed17/queue.ps1",
+      "result": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep80_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40/comparison/result.json",
+      "paired_difference": "band-axis minus merged; per-parent matched validation masks and native support",
+      "gpu": "cuda:0",
+      "historical_best_val_A": 0.000538481,
+      "best_validation": {
+        "control": {
+          "epoch": 79,
+          "val_A": 0.00041201943531632423
+        },
+        "band_axis_qa40": {
+          "epoch": 79,
+          "val_A": 0.0003621921641752124
+        }
+      }
+    },
+    "full300_qa40_vit_and_subset_winner_seed17": {
+      "epochs": 300,
+      "updates": 281400,
+      "seed": 17,
+      "train": 30000,
+      "validation": 811,
+      "objective": "A25%",
+      "members_sha256": "830c3e7e06aeb89b463c3f23dd500e0a7365f560d392d137914ae22abff8ac58",
+      "standard_vit": "training-runs/pd_here/patch8_tokenMAE25_standard_vits12_allbands_full30000_multisat_ep300_seed17_qa40/token_A",
+      "initialization": "both from scratch on full QA40, seed17",
+      "candidates": {
+        "single": "training-runs/pd_here/band_axis_six_subset3500_ep80_seed17_qa40/token_A",
+        "three": "training-runs/pd_here/band_axis_three_frozen_six_subset3500_ep80_seed17_qa40/token_A",
+        "four": "training-runs/pd_here/band_axis_four_frozen_six_subset3500_ep80_seed17_qa40/token_A",
+        "swin_one": "training-runs/pd_here/band_axis_swinl_one_six_subset3500_ep80_seed17_qa40/token_A",
+        "swin_full": "training-runs/pd_here/band_axis_swinl_full_six_subset3500_ep80_seed17_qa40/token_A",
+        "merged": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep80_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40/token_A"
+      },
+      "subset_members_sha256": "2516aabdc54ab19e4b72a058d01401b184ee5ab401a26c4d9442f605e74aa5f1",
+      "ranking": "complete QA40 3500/408 seed17, A25%, 80 epochs and 8800 updates; minimum val_A, then final val_A, then model key",
+      "queue": "training-runs/pd_here/full300_qa40_vit_and_subset_winner_seed17",
+      "state": "vit_active_winner_paused",
+      "paired_evaluation": "811 identical validation parents and A masks; compare best A checkpoints, native shared and independent edges, and full reconstructions",
+      "winner": "swin_full",
+      "full_run": "training-runs/pd_here/band_axis_swinl_full_six_full30000_ep300_seed17_qa40/token_A",
+      "winner_state": "paused_by_user"
+    },
+    "global_random_and_patch16_qa40_subset80_seed17": {
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 80,
+      "train": 3500,
+      "validation": 408,
+      "updates": 8800,
+      "queue": "training-runs/pd_here/global_random_and_patch16_qa40_subset80_seed17/run_pair.py",
+      "objective": "A25%; per hidden Patch QA-valid pixel MSE, then parent mean",
+      "arms": {
+        "random_four": {
+          "run": "training-runs/pd_here/band_axis_four_random_six_subset3500_ep80_seed17_qa40/token_A",
+          "control": "training-runs/pd_here/band_axis_four_frozen_six_subset3500_ep80_seed17_qa40/token_A",
+          "args": [
+            "--coarse-mode",
+            "random",
+            "--four-levels"
+          ],
+          "report_arm": "band_axis_four_random_ep80"
+        },
+        "patch16": {
+          "run": "training-runs/pd_here/band_axis_patch16_width256_six_subset3500_ep80_seed17_qa40/token_A",
+          "control": "training-runs/pd_here/band_axis_six_subset3500_ep80_seed17_qa40/token_A",
+          "args": [
+            "--large-band-patch"
+          ],
+          "report_arm": "band_axis_patch16_ep80"
+        }
+      },
+      "paired_evaluation": "four random vs four frozen global spatial stages on fixed 8px masks; Patch16 vs single Patch8 on identical 16px hidden pixel regions with 16px loss reduction",
+      "cpu_checks": "training-runs/pd_here/global_random_and_patch16_qa40_subset80_seed17/cpu_check.json"
+    }
+  },
+  "training_data_policy": {
+    "default_physical_data_version": "multisat_s2_spatial_v1",
+    "subset_dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+    "full_dataset_id": "pd-here-full-30000-multisat-s2-spatial-v1-qa40",
+    "original_release_uses": [
+      "historical reproduction",
+      "matched metadata ablation"
+    ],
+    "decision": "training-runs/pd_here/band192_full_A_physics_pair_seed17/full300_result.json",
+    "minimum_native_valid_fraction_per_band": 0.4
+  },
+  "previous_band192_baseline": {
+    "name": "逐波段 Patch 192→256→GELU→4096，逐波段偏置｜关系描述器生成波段融合权重｜A25% 整 Token MAE",
+    "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256",
+    "implementation": "src/pd_here_s60/input224_patch_embed.py",
+    "constructor": "scripts.train_pd_here_token_mae.build(2, device, v4_descriptor=True, gain_mode='band192-hidden256')",
+    "reference_run": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256/token_A",
+    "viewer_root": "training-runs/pd_here/viewer_patch8_spectral_spatial_mae",
+    "viewer_data_directory": "training-runs/pd_here/viewer_state/patch8_spectral_spatial_mae",
+    "forward": "src/pd_here_s60/mae_token_mask.py",
+    "best_checkpoint": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256/token_A/best.pt",
+    "viewer_run": "training-runs/pd_here/viewer_archive/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256"
+  },
+  "baseline_lineage": [
+    {
+      "name": "基线",
+      "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae",
+      "parent_model_id": null,
+      "change": "各波段共享 64→64 Patch 投影，两轮跨波段与同波段空间交互。",
+      "reference_run": "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17"
+    },
+    {
+      "name": "新基线",
+      "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256",
+      "parent_model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae",
+      "change": "每个波段独立生成 Patch 投影矩阵，关系描述器生成融合权重。",
+      "reference_run": "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256"
+    },
+    {
+      "name": "新基线-冻结空间头",
+      "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2",
+      "parent_model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256",
+      "change": "同波段空间层换为官方 DINOv2 第 1、2 块并冻结，跨波段层继续训练。",
+      "reference_run": "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1"
+    },
+    {
+      "name": "新基线-冻结空间头-双头相加",
+      "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum-heads",
+      "parent_model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2",
+      "change": "保留冻结空间层，将像元头换成两个 384→64 线性头，逐像元相加。",
+      "reference_run": "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1"
+    },
+    {
+      "name": "冻结空间基线块×2－合并解码（六组相加）",
+      "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6",
+      "parent_model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum-heads",
+      "change": "像元头扩为 384→384，按六组 64 项逐像元相加。",
+      "reference_run": "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_s2_spatial_v1_qa40"
+    },
+    {
+      "name": "新基线｜逐波段描述器－冻结空间基线块×2－保留波段轴解码（六组相加）－A25%",
+      "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6-band-axis",
+      "parent_model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2-sum6",
+      "change": "逐波段回填网格，保留波段轴，Decoder 依次沿空间和波段计算。",
+      "reference_run": "band_axis_six_subset3500_ep50_seed17_qa40"
+    }
+  ],
+  "current_subset_dataset": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+  "current_full_dataset": "pd-here-full-30000-multisat-s2-spatial-v1-qa40",
+  "archived_viewer_runs": {
+    "band192_dualhead_subset50_seed17_frequency": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2－低高频双头合并解码－A整块遮盖25%（像元＋原生低高频监督）",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band192_dualhead_subset50_seed17_frequency\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band192_dualhead_subset50_seed17_frequency\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band192_dualhead_subset50_seed17_frequency\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\band192_dualhead_subset50_seed17_frequency\\run.json",
+      "viewer_run_id": "95612de1c5cd4026bd67a22f09d277cf",
+      "aliases": []
+    },
+    "band192_dualhead_subset50_seed17_pixel": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2－低高频双头合并解码－A整块遮盖25%（像元监督）",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band192_dualhead_subset50_seed17_pixel\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band192_dualhead_subset50_seed17_pixel\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band192_dualhead_subset50_seed17_pixel\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\band192_dualhead_subset50_seed17_pixel\\run.json",
+      "viewer_run_id": "c1db6e2e60d54d41b36edc7f5df7c0b0",
+      "aliases": []
+    },
+    "band192_dualhead_subset50_seed17_scale_dual": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2－独立双头合并解码－A25%（Scale-MAE 频率目标）",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band192_dualhead_subset50_seed17_scale_dual\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band192_dualhead_subset50_seed17_scale_dual\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band192_dualhead_subset50_seed17_scale_dual\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\band192_dualhead_subset50_seed17_scale_dual\\run.json",
+      "viewer_run_id": "934a84f4211a465dbc2561e6da81cde0",
+      "aliases": []
+    },
+    "band192_dualhead_subset50_seed17_scale_single": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2－单头合并解码－A25%（Scale-MAE 频率目标）",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band192_dualhead_subset50_seed17_scale_single\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band192_dualhead_subset50_seed17_scale_single\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band192_dualhead_subset50_seed17_scale_single\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\band192_dualhead_subset50_seed17_scale_single\\run.json",
+      "viewer_run_id": "f7c3158539334e98913f1ba43b940b73",
+      "aliases": []
+    },
+    "band192_frozen_dinov2_scale_single_subset50_seed17": {
+      "name": "逐波段描述器投影－光谱空间块×2（冻结 DINOv2）－单头合并解码－A25%（Scale-MAE 频率目标）",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band192_frozen_dinov2_scale_single_subset50_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band192_frozen_dinov2_scale_single_subset50_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band192_frozen_dinov2_scale_single_subset50_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\band192_frozen_dinov2_scale_single_subset50_seed17\\run.json",
+      "viewer_run_id": "88682a1d26934a8c8b14f139800fa2de",
+      "aliases": []
+    },
+    "band192_twolevel28to7_sensorband_overlap12_subset50_seed17": {
+      "name": "逐波段描述器投影（重叠12×12）－两级光谱空间块（28→7）－两级合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band192_twolevel28to7_sensorband_overlap12_subset50_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band192_twolevel28to7_sensorband_overlap12_subset50_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band192_twolevel28to7_sensorband_overlap12_subset50_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\band192_twolevel28to7_sensorband_overlap12_subset50_seed17\\run.json",
+      "viewer_run_id": "e6c01d506e114a6f892cf529c8aab9cf",
+      "aliases": []
+    },
+    "band192_twolevel28to7_sensorband_patch8_subset50_seed17": {
+      "name": "逐波段描述器投影（8×8）－两级光谱空间块（28→7）－两级合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band192_twolevel28to7_sensorband_patch8_subset50_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band192_twolevel28to7_sensorband_patch8_subset50_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band192_twolevel28to7_sensorband_patch8_subset50_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\band192_twolevel28to7_sensorband_patch8_subset50_seed17\\run.json",
+      "viewer_run_id": "ad82ee2b3a7042bda2d4c32bc3d4219f",
+      "aliases": [
+        "子集50轮｜逐波段独立降采样28→7｜描述器8×8入口"
+      ]
+    },
+    "band_axis_three_frozen_six_subset3500_ep50_seed17_qa40": {
+      "name": "逐波段描述器－3尺度冻结空间块－逐波段尺度拼接、保留波段轴解码（六组相加）－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版（逐波段 QA≥40%）",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band_axis_three_frozen_six_subset3500_ep50_seed17_qa40\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band_axis_three_frozen_six_subset3500_ep50_seed17_qa40\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band_axis_three_frozen_six_subset3500_ep50_seed17_qa40\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\band_axis_three_frozen_six_subset3500_ep50_seed17_qa40\\run.json",
+      "viewer_run_id": "68b29b4ec7fe446390b64d58946eda8f",
+      "aliases": []
+    },
+    "band_axis_two_frozen_six_subset3500_ep50_seed17_qa40": {
+      "name": "逐波段描述器－2尺度冻结空间块－逐波段尺度拼接、保留波段轴解码（六组相加）－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版（逐波段 QA≥40%）",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1-qa40",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\band_axis_two_frozen_six_subset3500_ep50_seed17_qa40\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\band_axis_two_frozen_six_subset3500_ep50_seed17_qa40\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\band_axis_two_frozen_six_subset3500_ep50_seed17_qa40\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\band_axis_two_frozen_six_subset3500_ep50_seed17_qa40\\run.json",
+      "viewer_run_id": "2fd643a41a3f46ecad1f962a5157e38a",
+      "aliases": []
+    },
+    "input224_patch_embed_merged50_seed17_value_only": {
+      "name": "224x224 / pixel8 / ViT-S / random / MAE patch decoder / standard 8x8 patch embedding / 单通道观测值输入",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\input224_patch_embed_merged50_seed17_value_only\\paired\\status.json",
+      "identity": "training-runs\\pd_here\\input224_patch_embed_merged50_seed17_value_only\\paired\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\input224_patch_embed_merged50_seed17_value_only\\paired\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\input224_patch_embed_merged50_seed17_value_only\\run.json",
+      "viewer_run_id": "ee2e8d5ff50347b2961469e86f2bd32b",
+      "aliases": [
+        "像元值（1通道）｜直接 Patch 投影｜跨波段→同波段空间｜合并解码",
+        "子集50轮｜像元值（1通道）｜直接 Patch 投影｜跨波段→同波段空间｜合并解码"
+      ]
+    },
+    "joint_ab1_band192_gradient_ratio_subset50_seed17_s2_spatial_v1": {
+      "name": "逐波段描述器－光谱空间基线块×2－单头合并解码－A＋B1（固定梯度配权）",
+      "dataset": "子集｜2,000 训练／272 验证｜补充物理信息版",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\joint_ab1_band192_gradient_ratio_subset50_seed17_s2_spatial_v1\\joint\\status.json",
+      "identity": "training-runs\\pd_here\\joint_ab1_band192_gradient_ratio_subset50_seed17_s2_spatial_v1\\joint\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\joint_ab1_band192_gradient_ratio_subset50_seed17_s2_spatial_v1\\joint\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\joint_ab1_band192_gradient_ratio_subset50_seed17_s2_spatial_v1\\run.json",
+      "viewer_run_id": "bcbeb3ed783a453eaee5c3463c0cc363",
+      "aliases": []
+    },
+    "patch8_alternating_subset50_seed17": {
+      "name": "224x224 / pixel8 / ViT-S / random / MAE patch decoder / standard 8x8 patch embedding / 单通道观测值输入 / alternating",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_alternating_subset50_seed17\\paired\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_alternating_subset50_seed17\\paired\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_alternating_subset50_seed17\\paired\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_alternating_subset50_seed17\\run.json",
+      "viewer_run_id": "b1f84368e5764dea9593a88d70d411cf",
+      "aliases": [
+        "像元值（1通道）｜直接 Patch 投影｜跨波段→同波段空间→跨波段→同波段空间｜合并解码",
+        "子集50轮｜像元值（1通道）｜直接 Patch 投影｜跨波段→同波段空间→跨波段→同波段空间｜合并解码"
+      ]
+    },
+    "patch8_position_Aonly_spectral1_subset50_seed17": {
+      "name": "224x224 / pixel8 / ViT-S / random / MAE patch decoder / standard 8x8 patch embedding / 单通道观测值输入 / learned-position / 仅 A25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_position_Aonly_spectral1_subset50_seed17\\paired\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_position_Aonly_spectral1_subset50_seed17\\paired\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_position_Aonly_spectral1_subset50_seed17\\paired\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_position_Aonly_spectral1_subset50_seed17\\run.json",
+      "viewer_run_id": "45509d0ef1ae48ff824b1e0f44f1b1da",
+      "aliases": [
+        "像元值（1通道）｜直接 Patch 投影＋可学习位置表｜跨波段→同波段空间｜合并解码｜仅 A25%",
+        "子集50轮｜像元值（1通道）｜直接 Patch 投影＋可学习位置表｜跨波段→同波段空间｜合并解码｜仅 A25%"
+      ]
+    },
+    "patch8_position_Aonly_spectral2_subset50_seed17": {
+      "name": "224x224 / pixel8 / ViT-S / random / MAE patch decoder / standard 8x8 patch embedding / 单通道观测值输入 / position-alternating / 仅 A25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_position_Aonly_spectral2_subset50_seed17\\paired\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_position_Aonly_spectral2_subset50_seed17\\paired\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_position_Aonly_spectral2_subset50_seed17\\paired\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_position_Aonly_spectral2_subset50_seed17\\run.json",
+      "viewer_run_id": "809b6cf2ee5b4cebab700efedc7d7686",
+      "aliases": [
+        "像元值（1通道）｜直接 Patch 投影＋可学习位置表｜跨波段→同波段空间→跨波段→同波段空间｜合并解码｜仅 A25%",
+        "子集50轮｜像元值（1通道）｜直接 Patch 投影＋可学习位置表｜跨波段→同波段空间→跨波段→同波段空间｜合并解码｜仅 A25%"
+      ]
+    },
+    "patch8_position_subset50_seed17": {
+      "name": "224x224 / pixel8 / ViT-S / random / MAE patch decoder / standard 8x8 patch embedding / 单通道观测值输入 / learned-position",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_position_subset50_seed17\\paired\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_position_subset50_seed17\\paired\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_position_subset50_seed17\\paired\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_position_subset50_seed17\\run.json",
+      "viewer_run_id": "cebb7c954be744a9b1a1781e3d05b92a",
+      "aliases": [
+        "像元值（1通道）｜直接 Patch 投影＋可学习位置表｜跨波段→同波段空间｜合并解码",
+        "子集50轮｜像元值（1通道）｜直接 Patch 投影＋可学习位置表｜跨波段→同波段空间｜合并解码"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral1_subset50_seed17": {
+      "name": "共享线性投影－光谱空间基线块×1－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral1_subset50_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral1_subset50_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral1_subset50_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral1_subset50_seed17\\run.json",
+      "viewer_run_id": "ecf89b8fc39545bc8d9ce17921a47220",
+      "aliases": [
+        "仅 A25% 整 Token MAE｜可学习位置表｜1次跨波段"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_full300_seed17": {
+      "name": "共享线性投影－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "全量｜10,099 训练／273 验证｜原数据版",
+      "dataset_id": "pd-here-full-original",
+      "seed": 17,
+      "epochs": 300,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17\\run.json",
+      "viewer_run_id": "99615f6f1cd3497aa23e18d18918307f",
+      "aliases": [
+        "全量300轮｜A25% 整 Token｜两次跨波段→空间｜原基线共享 Patch 和条件融合"
+      ],
+      "baseline_stage": "基线"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_band192-hidden256": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "全量｜10,099 训练／273 验证｜原数据版",
+      "dataset_id": "pd-here-full-original",
+      "seed": 17,
+      "epochs": 300,
+      "role": "前代基线",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_band192-hidden256\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_band192-hidden256\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_band192-hidden256\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_band192-hidden256\\run.json",
+      "viewer_run_id": "da7bf5a6159d4bf887762ac71191e956",
+      "aliases": [
+        "全量300轮｜A25% 整 Token｜两次跨波段→空间｜描述器直接生成 Patch 和融合权重"
+      ],
+      "baseline_stage": "新基线"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_direct": {
+      "name": "关系描述器投影－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "全量｜10,099 训练／273 验证｜原数据版",
+      "dataset_id": "pd-here-full-original",
+      "seed": 17,
+      "epochs": 300,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_direct\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_direct\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_direct\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_direct\\run.json",
+      "viewer_run_id": "f857b594b3064772a5fbc6f6c04ea797",
+      "aliases": [
+        "全量300轮｜A25% 整 Token｜两次跨波段→空间｜描述器直接生成 Patch 和融合权重"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_direct_frozen_dinov2": {
+      "name": "关系描述器投影－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码－A整块遮盖25%",
+      "dataset": "全量｜10,099 训练／273 验证｜原数据版",
+      "dataset_id": "pd-here-full-original",
+      "seed": 17,
+      "epochs": 300,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_direct_frozen_dinov2\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_direct_frozen_dinov2\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_direct_frozen_dinov2\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_full300_seed17_v4_descriptor_direct_frozen_dinov2\\run.json",
+      "viewer_run_id": "8a588832366446fc86588748545ab8ce",
+      "aliases": [
+        "全量300轮｜A25% 整 Token｜两次跨波段→空间｜描述器直接生成 Patch 和融合权重｜冻结 DINOv2 空间块 0、1"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_descdown_s2_spatial_v1": {
+      "name": "逐波段描述器投影－冻结空间块（28→7 描述器降采样）－两级拼接融合、六组像元解码－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_descdown_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_descdown_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_descdown_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_descdown_s2_spatial_v1\\run.json",
+      "viewer_run_id": "df3561e346714eb49fa8d8a0acc2f048",
+      "aliases": []
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_no_target_mod_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码（去掉目标波段调制）（单头维度六倍，六组相加）－A整块遮盖25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_no_target_mod_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_no_target_mod_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_no_target_mod_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum6_no_target_mod_s2_spatial_v1\\run.json",
+      "viewer_run_id": "de3c7ca962cd4f55ab6fa0cfc9e32164",
+      "aliases": [
+        "3500子集50轮｜逐波段描述器｜冻结官方DINOv2-S第1、2层同波段空间块｜合并解码｜A25%｜单头维度六倍（384→384，六组相加）｜去掉目标波段调制"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "前代基线",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset3500_multisat_ep50_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1\\run.json",
+      "viewer_run_id": "c53df1f6d18a4d91b698f56e9c67256c",
+      "aliases": [
+        "3500子集50轮｜跨波段→空间两次｜Patch投影和波段合并｜逐波段 Patch 192→256→4096"
+      ],
+      "baseline_stage": "新基线"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17": {
+      "name": "共享线性投影－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17\\run.json",
+      "viewer_run_id": "ef11612c92e54d468c0f6b439ad4973f",
+      "aliases": [
+        "仅 A25% 整 Token MAE｜可学习位置表｜2次跨波段"
+      ],
+      "baseline_stage": "基线"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_dense_band_projection": {
+      "name": "共享线性投影－光谱空间基线块×2－波长排序全矩阵合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_dense_band_projection\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_dense_band_projection\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_dense_band_projection\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_dense_band_projection\\run.json",
+      "viewer_run_id": "7c7a07dcfc45444ead3672caad07f0e8",
+      "aliases": [
+        "仅 A25% 整 Token MAE｜可学习位置表｜2次跨波段｜波长排序拼接全矩阵投影"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_heads8": {
+      "name": "共享线性投影－光谱空间基线块×2（8头）－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_heads8\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_heads8\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_heads8\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_heads8\\run.json",
+      "viewer_run_id": "621de36268e3448e97e61f6e5e939509",
+      "aliases": [
+        "2000子集50轮｜跨波段→同波段空间两次｜合并解码｜两次跨波段均为8头"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_heads8-wide": {
+      "name": "共享线性投影－光谱空间基线块×2（8头·128/512维）－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_heads8-wide\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_heads8-wide\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_heads8-wide\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_heads8-wide\\run.json",
+      "viewer_run_id": "dbaec6caa9b0449fac6026bf91f47b6c",
+      "aliases": [
+        "2000子集50轮｜跨波段→同波段空间两次｜合并解码｜8 heads 128/512, full-width projections"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch-direct": {
+      "name": "关系描述器投影（仅 Patch）－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch-direct\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch-direct\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch-direct\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch-direct\\run.json",
+      "viewer_run_id": "fd7b4fdbbfc445f29bf20b14de63659a",
+      "aliases": [
+        "2000子集50轮｜跨波段→同波段空间两次｜合并解码｜仅Patch投影由V4描述器直接生成"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch16": {
+      "name": "共享线性投影－光谱空间基线块×2（16×16）－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch16\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch16\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch16\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch16\\run.json",
+      "viewer_run_id": "6b74df11c92a4463a1aeec0775781347",
+      "aliases": [
+        "2000子集50轮｜跨波段→同波段空间两次｜合并解码｜16×16 Patch"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch16-width256": {
+      "name": "共享线性投影－光谱空间基线块×2（16×16·256维）－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch16-width256\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch16-width256\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch16-width256\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_patch16-width256\\run.json",
+      "viewer_run_id": "3b80b2665cd54093a0a35fde9a46c0f2",
+      "aliases": [
+        "2000子集50轮｜跨波段→同波段空间两次｜合并解码｜16×16 Patch｜256→256 投影"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_spatial_first": {
+      "name": "共享线性投影－空间→光谱块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_spatial_first\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_spatial_first\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_spatial_first\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_spatial_first\\run.json",
+      "viewer_run_id": "f8370f02dae3434abe1098ca0786e67a",
+      "aliases": [
+        "2000子集50轮｜A25% 整 Token MAE｜可学习位置表｜同波段空间→跨波段，交替两次｜合并解码"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor": {
+      "name": "关系描述器乘性投影－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor\\run.json",
+      "viewer_run_id": "8a4842538dde4d8b8dcf65e13e9d5845",
+      "aliases": [
+        "2000子集｜A25%｜跨波段→空间两次｜V4关系描述器调制Patch投影和波段合并"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_additive": {
+      "name": "关系描述器加性投影－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_additive\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_additive\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_additive\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_additive\\run.json",
+      "viewer_run_id": "4101adbfe94447abbcc5474087b5ef46",
+      "aliases": [
+        "2000子集50轮｜跨波段→空间两次｜Patch投影和波段合并｜线性加性修正"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "前代基线",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256\\run.json",
+      "viewer_run_id": "5d569aded6a1447e8556be3609f01906",
+      "aliases": [
+        "2000子集50轮｜当前基线｜逐波段 192→256→GELU→4096，关系融合"
+      ],
+      "baseline_stage": "新基线"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-both-axes_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（同轮两轴共用冻结 DINOv2）－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜补充物理信息版",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-both-axes_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-both-axes_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-both-axes_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2-both-axes_s2_spatial_v1\\run.json",
+      "viewer_run_id": "834125e3f4054de8b385fbde0237cda8",
+      "aliases": [
+        "子集50轮｜逐波段描述器｜冻结DINOv2第1、2层，同轮跨波段与空间共用｜合并解码｜A25%"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码（两个线性像元头相加）－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜补充物理信息版",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_sum_heads_s2_spatial_v1\\run.json",
+      "viewer_run_id": "8fdc63a2315d4b88bb1a5c59b01a7188",
+      "aliases": [
+        "子集50轮｜逐波段描述器｜冻结官方DINOv2-S第1、2层同波段空间块｜合并解码｜A25%｜两路线性像元头相加",
+        "逐波段描述器投影（192→256→4096）－光谱空间基线块×2（冻结 DINOv2 空间层）－波段合并解码（双线性像元头相加）－A整块遮盖25%"
+      ],
+      "baseline_stage": "新基线-冻结空间头-双头相加"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_patch384": {
+      "name": "逐波段描述器投影（64→384）－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_patch384\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_patch384\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_patch384\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_patch384\\run.json",
+      "viewer_run_id": "6eece743de5a4fa4bc035f708a021af3",
+      "aliases": [
+        "子集50轮｜逐波段描述器｜Patch 64→384，首层384维跨波段｜合并解码｜A25%"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜补充物理信息版",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "前代基线",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_s2_spatial_v1\\run.json",
+      "viewer_run_id": "f30f75aa538241a29426d858ac9fe631",
+      "aliases": [
+        "2000子集50轮｜跨波段→空间两次｜Patch投影和波段合并｜逐波段 Patch 192→256→4096"
+      ],
+      "baseline_stage": "新基线"
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_sum_heads_s2_spatial_v1": {
+      "name": "逐波段描述器投影（192→256→4096）－光谱空间基线块×2－波段合并解码（两个线性像元头相加）－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜补充物理信息版",
+      "dataset_id": "pd-here-subset-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_sum_heads_s2_spatial_v1\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_sum_heads_s2_spatial_v1\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_sum_heads_s2_spatial_v1\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_sum_heads_s2_spatial_v1\\run.json",
+      "viewer_run_id": "056b1249379a4b9fb50446f741fb6eb1",
+      "aliases": [
+        "2000子集50轮｜跨波段→空间两次｜Patch投影和波段合并｜逐波段 Patch 192→256→4096｜两路线性像元头相加",
+        "逐波段描述器投影（192→256→4096）－光谱空间基线块×2－波段合并解码（双线性像元头相加）－A整块遮盖25%"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-linear": {
+      "name": "逐波段描述器投影（192→4096）－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-linear\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-linear\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-linear\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-linear\\run.json",
+      "viewer_run_id": "4b4d0da0171646fa80a1b4c2f101bc76",
+      "aliases": [
+        "2000子集50轮｜跨波段→空间两次｜Patch投影和波段合并｜逐波段 Patch 192→4096"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_direct": {
+      "name": "关系描述器投影－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_direct\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_direct\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_direct\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_direct\\run.json",
+      "viewer_run_id": "6f59a6f97c1b4c1ab89e3dffe327de77",
+      "aliases": [
+        "2000子集50轮｜前代基线｜关系描述器直接生成 Patch 和融合权重"
+      ]
+    },
+    "patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_linear-fields": {
+      "name": "物理字段线性增益－光谱空间基线块×2－波段合并解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_linear-fields\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_linear-fields\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_linear-fields\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_linear-fields\\run.json",
+      "viewer_run_id": "01167cb27d73400597bb8de6cd47b893",
+      "aliases": [
+        "2000子集50轮｜跨波段→空间两次｜Patch投影和波段合并｜物理字段直接线性增益"
+      ]
+    },
+    "patch8_tokenMAE25_standard_vits12_allbands_subset50_seed17": {
+      "name": "全波段联合投影－标准 ViT-S 空间块×12－全波段联合解码－A整块遮盖25%",
+      "dataset": "子集｜2,000 训练／272 验证｜原数据版",
+      "dataset_id": "pd-here-subset-original",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_subset50_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_subset50_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\patch8_tokenMAE25_standard_vits12_allbands_subset50_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\patch8_tokenMAE25_standard_vits12_allbands_subset50_seed17\\run.json",
+      "viewer_run_id": "1114118814804bc3b9eda3a5bbbfd6d7",
+      "aliases": []
+    },
+    "six_descdown_b768_frozen_subset3500_seed17": {
+      "name": "逐波段描述器投影－冻结 S/384→冻结 DINOv2-B/768－两级各投影384、六组解码－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\six_descdown_b768_frozen_subset3500_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\six_descdown_b768_frozen_subset3500_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\six_descdown_b768_frozen_subset3500_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\six_descdown_b768_frozen_subset3500_seed17\\run.json",
+      "viewer_run_id": "5fd930b7ef6a4d3b955a51bec590468e",
+      "aliases": []
+    },
+    "six_descdown_b768_random_subset3500_seed17": {
+      "name": "逐波段描述器投影－冻结 S/384→随机训练/768－两级各投影384、六组解码－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 50,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\six_descdown_b768_random_subset3500_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\six_descdown_b768_random_subset3500_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\six_descdown_b768_random_subset3500_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\six_descdown_b768_random_subset3500_seed17\\run.json",
+      "viewer_run_id": "af4f8d0cef9d4d4d960017a24097ec7d",
+      "aliases": []
+    },
+    "six_three_frozen_subset3500_ep100_seed17": {
+      "name": "逐波段描述器投影－28→14→7（S/B/g冻结）－三级投影384、六组相加－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 100,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\six_three_frozen_subset3500_ep100_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\six_three_frozen_subset3500_ep100_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\six_three_frozen_subset3500_ep100_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\six_three_frozen_subset3500_ep100_seed17\\run.json",
+      "viewer_run_id": "1cad22fd6b844dc7b1374fb486ed4bf2",
+      "aliases": []
+    },
+    "six_three_random_subset3500_ep100_seed17": {
+      "name": "逐波段描述器投影－28→14→7（S冻结、B/g随机训练）－三级投影384、六组相加－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 100,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\six_three_random_subset3500_ep100_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\six_three_random_subset3500_ep100_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\six_three_random_subset3500_ep100_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\six_three_random_subset3500_ep100_seed17\\run.json",
+      "viewer_run_id": "294173a012d44bc2914d8b51420951c2",
+      "aliases": []
+    },
+    "six_two_frozen_subset3500_ep100_seed17": {
+      "name": "逐波段描述器投影－冻结 S/384→冻结 DINOv2-B/768－两级各投影384、六组解码－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 100,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\six_two_frozen_subset3500_ep100_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\six_two_frozen_subset3500_ep100_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\six_two_frozen_subset3500_ep100_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\six_two_frozen_subset3500_ep100_seed17\\run.json",
+      "viewer_run_id": "5d2aaed8de5e4aa7bfe9350b679f1071",
+      "aliases": []
+    },
+    "six_two_random_subset3500_ep100_seed17": {
+      "name": "逐波段描述器投影－冻结 S/384→随机训练/768－两级各投影384、六组解码－A25%",
+      "dataset": "子集｜3,500 训练／408 验证｜多卫星补充物理信息版",
+      "dataset_id": "pd-here-subset3500-multisat-s2-spatial-v1",
+      "seed": 17,
+      "epochs": 100,
+      "role": "对照实验",
+      "state_at_sync": "COMPLETED",
+      "status_file": "training-runs\\pd_here\\six_two_random_subset3500_ep100_seed17\\token_A\\status.json",
+      "identity": "training-runs\\pd_here\\six_two_random_subset3500_ep100_seed17\\token_A\\identity.json",
+      "checkpoint": "training-runs\\pd_here\\six_two_random_subset3500_ep100_seed17\\token_A\\best.pt",
+      "viewer": "training-runs\\pd_here\\viewer_archive\\six_two_random_subset3500_ep100_seed17\\run.json",
+      "viewer_run_id": "574fce627eea41b28ae9e625dcc7c0b0",
+      "aliases": []
+    }
+  },
+  "viewer_archive_root": "training-runs\\pd_here\\viewer_archive",
+  "viewer_pending_runs": {},
+  "previous_frozen_spatial_baseline": {
+    "name": "新基线-冻结空间头",
+    "model_id": "input224-pixel8-joint-vit-s-random-mae-decoder-standard-patch-embed-value-only-position-alternating-a-only-token-mae-v4-descriptor-band192-hidden256-frozen-dinov2",
+    "implementation": "src/pd_here_s60/input224_patch_embed.py",
+    "constructor": "scripts.train_pd_here_token_mae.build(2, device, v4_descriptor=True, gain_mode='band192-hidden256', descriptor_trial='frozen-dinov2')",
+    "reference_run": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1/token_A",
+    "viewer_root": "training-runs/pd_here/viewer_patch8_spectral_spatial_mae",
+    "viewer_data_directory": "training-runs/pd_here/viewer_state/patch8_spectral_spatial_mae",
+    "forward": "src/pd_here_s60/mae_token_mask.py",
+    "best_checkpoint": "training-runs/pd_here/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1/token_A/best.pt",
+    "viewer_run": "training-runs/pd_here/viewer_patch8_spectral_spatial_mae/patch8_tokenMAE25_Aonly_spectral2_subset50_seed17_v4_descriptor_band192-hidden256_frozen-dinov2_s2_spatial_v1",
+    "dataset_id": "pd-here-subset-s2-spatial-v1",
+    "frozen_spatial_blocks": [
+      0,
+      1
+    ],
+    "frozen_blocks_sha256": "009e9518cf8af8fdda9c68178307732336bdf17eee12b5198ac2320d120dca7f",
+    "readout": "mae-patch-linear",
+    "best_epoch": 32
+  }
 }
