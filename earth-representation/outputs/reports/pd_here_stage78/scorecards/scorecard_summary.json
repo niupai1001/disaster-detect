@@ -1,0 +1,4027 @@
+{
+  "s78_ep00": {
+    "name": "s78_ep00",
+    "adapter": "auto",
+    "ckpt": "outputs\\pd_here_s60\\stage78\\ema_ep00.pt",
+    "sha256": "3843f9cd1b2e3e3268d07a048a2c33b0f20686d90ebc0dda3364613835b8a174",
+    "seeds": [
+      73,
+      173,
+      273
+    ],
+    "epochs": 40,
+    "total_elapsed_s": 410.5,
+    "layer2": {
+      "retrieval": {
+        "s2_l8_top1": 18.5,
+        "s2_l8_gc_top1": 21.5,
+        "s2_l8_cos_gap": 0.04,
+        "s2_venus_top1": 60.67,
+        "s2_venus_gc_top1": 66.5,
+        "elapsed_s": 5.3
+      },
+      "sar_thermal": {
+        "sar_c2c3_miou": 40.31,
+        "sar_c2c3_oa": 56.98,
+        "thermal_c2_k": 7.56,
+        "elapsed_s": 44.0
+      },
+      "total_elapsed_s": 52.1
+    },
+    "tasks": {
+      "sen12_landslides": {
+        "status": "OK",
+        "post_only": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            15.3037,
+            15.4206,
+            15.5243
+          ],
+          "val_mean": 15.4162,
+          "val_sd": 0.1104,
+          "test_scores": [
+            13.8256,
+            13.8458,
+            13.8617
+          ],
+          "test_mean": 13.8444,
+          "test_sd": 0.0181,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            24.2926,
+            24.3238,
+            24.3483
+          ],
+          "test_f1_mean": 24.3216,
+          "standardized": {
+            "metric": "fg_iou",
+            "seeds": [
+              73,
+              173,
+              273
+            ],
+            "val_scores": [
+              7.9835,
+              7.3713,
+              7.904
+            ],
+            "val_mean": 7.7529,
+            "val_sd": 0.3329,
+            "test_scores": [
+              6.517,
+              5.9666,
+              6.447
+            ],
+            "test_mean": 6.3102,
+            "test_sd": 0.2996,
+            "n_val_units": 13,
+            "n_test_units": 13,
+            "test_f1_scores": [
+              12.2366,
+              11.2613,
+              12.1131
+            ],
+            "test_f1_mean": 11.8703
+          }
+        },
+        "repeat_post": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            13.9841,
+            12.4254,
+            13.9705
+          ],
+          "val_mean": 13.46,
+          "val_sd": 0.896,
+          "test_scores": [
+            12.5927,
+            11.4405,
+            13.1963
+          ],
+          "test_mean": 12.4098,
+          "test_sd": 0.8921,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            22.3686,
+            20.532,
+            23.3158
+          ],
+          "test_f1_mean": 22.0721,
+          "standardized": {
+            "metric": "fg_iou",
+            "seeds": [
+              73,
+              173,
+              273
+            ],
+            "val_scores": [
+              8.5024,
+              8.5523,
+              8.3892
+            ],
+            "val_mean": 8.4813,
+            "val_sd": 0.0836,
+            "test_scores": [
+              7.0401,
+              7.1549,
+              6.9007
+            ],
+            "test_mean": 7.0319,
+            "test_sd": 0.1273,
+            "n_val_units": 13,
+            "n_test_units": 13,
+            "test_f1_scores": [
+              13.1542,
+              13.3543,
+              12.9105
+            ],
+            "test_f1_mean": 13.1397
+          }
+        },
+        "real_bitemp": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            16.2936,
+            15.8922,
+            16.4927
+          ],
+          "val_mean": 16.2262,
+          "val_sd": 0.3059,
+          "test_scores": [
+            14.3885,
+            13.8924,
+            14.5687
+          ],
+          "test_mean": 14.2832,
+          "test_sd": 0.3502,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            25.1572,
+            24.3957,
+            25.4323
+          ],
+          "test_f1_mean": 24.9951,
+          "standardized": {
+            "metric": "fg_iou",
+            "seeds": [
+              73,
+              173,
+              273
+            ],
+            "val_scores": [
+              13.2891,
+              13.2739,
+              13.278
+            ],
+            "val_mean": 13.2803,
+            "val_sd": 0.0079,
+            "test_scores": [
+              12.1682,
+              12.1673,
+              12.1778
+            ],
+            "test_mean": 12.1711,
+            "test_sd": 0.0058,
+            "n_val_units": 13,
+            "n_test_units": 13,
+            "test_f1_scores": [
+              21.6963,
+              21.6949,
+              21.7116
+            ],
+            "test_f1_mean": 21.7009
+          }
+        },
+        "val_delta_temp": 2.7662,
+        "test_delta_temp": 1.8734,
+        "elapsed_s": 214.7
+      },
+      "sen1floods11_s1": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          49.8057,
+          49.9204,
+          49.6543
+        ],
+        "val_mean": 49.7935,
+        "val_sd": 0.1335,
+        "test_scores": [
+          46.9494,
+          48.3925,
+          46.7892
+        ],
+        "test_mean": 47.377,
+        "test_sd": 0.8831,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          63.8988,
+          65.2223,
+          63.7502
+        ],
+        "test_f1_mean": 64.2904,
+        "standardized": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            47.2957,
+            45.8521,
+            47.7515
+          ],
+          "val_mean": 46.9664,
+          "val_sd": 0.9916,
+          "test_scores": [
+            47.973,
+            47.5726,
+            48.0993
+          ],
+          "test_mean": 47.8816,
+          "test_sd": 0.275,
+          "n_val_units": 10,
+          "n_test_units": 10,
+          "test_f1_scores": [
+            64.8402,
+            64.4735,
+            64.9554
+          ],
+          "test_f1_mean": 64.7564
+        },
+        "status": "OK",
+        "elapsed_s": 13.4
+      },
+      "chesapeake_naip": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          56.1375,
+          55.699,
+          56.1623
+        ],
+        "val_mean": 55.9996,
+        "val_sd": 0.2606,
+        "test_scores": [
+          56.8936,
+          56.5951,
+          56.866
+        ],
+        "test_mean": 56.7849,
+        "test_sd": 0.1649,
+        "n_val_units": 30,
+        "n_test_units": 119,
+        "standardized": {
+          "metric": "miou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            56.1696,
+            56.1708,
+            56.1944
+          ],
+          "val_mean": 56.1783,
+          "val_sd": 0.014,
+          "test_scores": [
+            56.7477,
+            56.7143,
+            56.7238
+          ],
+          "test_mean": 56.7286,
+          "test_sd": 0.0172,
+          "n_val_units": 30,
+          "n_test_units": 119
+        },
+        "status": "OK",
+        "elapsed_s": 59.2
+      },
+      "sen1floods11_s2": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          69.2158,
+          71.4754,
+          69.2992
+        ],
+        "val_mean": 69.9968,
+        "val_sd": 1.2812,
+        "test_scores": [
+          73.0298,
+          74.9626,
+          73.1387
+        ],
+        "test_mean": 73.7104,
+        "test_sd": 1.0858,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          84.413,
+          85.6898,
+          84.4857
+        ],
+        "test_f1_mean": 84.8628,
+        "standardized": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            56.6167,
+            55.4722,
+            57.2258
+          ],
+          "val_mean": 56.4382,
+          "val_sd": 0.8903,
+          "test_scores": [
+            61.9235,
+            61.7002,
+            63.223
+          ],
+          "test_mean": 62.2822,
+          "test_sd": 0.8223,
+          "n_val_units": 10,
+          "n_test_units": 10,
+          "test_f1_scores": [
+            76.4849,
+            76.3143,
+            77.4682
+          ],
+          "test_f1_mean": 76.7558
+        },
+        "status": "OK",
+        "elapsed_s": 7.6
+      },
+      "mados": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          47.5048,
+          49.4231,
+          49.5211
+        ],
+        "val_mean": 48.8163,
+        "val_sd": 1.1369,
+        "test_scores": [
+          48.8487,
+          48.5788,
+          48.4551
+        ],
+        "test_mean": 48.6275,
+        "test_sd": 0.2013,
+        "n_val_units": 642,
+        "n_test_units": 728,
+        "standardized": {
+          "metric": "miou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            54.4379,
+            54.3033,
+            53.0624
+          ],
+          "val_mean": 53.9345,
+          "val_sd": 0.7583,
+          "test_scores": [
+            51.1879,
+            50.425,
+            50.2827
+          ],
+          "test_mean": 50.6319,
+          "test_sd": 0.4868,
+          "n_val_units": 642,
+          "n_test_units": 728
+        },
+        "status": "OK",
+        "elapsed_s": 49.2
+      },
+      "hls": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          59.1915,
+          59.3037,
+          58.13
+        ],
+        "val_mean": 58.8751,
+        "val_sd": 0.6477,
+        "test_scores": [
+          51.802,
+          52.0668,
+          51.3253
+        ],
+        "test_mean": 51.7314,
+        "test_sd": 0.3758,
+        "n_val_units": 54,
+        "n_test_units": 264,
+        "test_f1_scores": [
+          68.2494,
+          68.4788,
+          67.8344
+        ],
+        "test_f1_mean": 68.1875,
+        "standardized": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            61.2684,
+            61.4682,
+            61.0084
+          ],
+          "val_mean": 61.2483,
+          "val_sd": 0.2306,
+          "test_scores": [
+            56.5721,
+            56.9057,
+            56.6736
+          ],
+          "test_mean": 56.7171,
+          "test_sd": 0.171,
+          "n_val_units": 54,
+          "n_test_units": 264,
+          "test_f1_scores": [
+            72.2633,
+            72.5349,
+            72.3461
+          ],
+          "test_f1_mean": 72.3814
+        },
+        "status": "OK",
+        "elapsed_s": 12.8
+      },
+      "biomassters": {
+        "status": "MISSING_DATA",
+        "ready": false,
+        "expected_dir": "N:\\Users\\yzh\\Disater\\earth-representation\\data\\raw\\biomassters",
+        "source": "https://www.drivendata.org/competitions/99/biomass-estimation/ (S1/S2 AGB RMSE)",
+        "role": "Secondary / Exploratory quantitative regression (Mg/ha)"
+      }
+    }
+  },
+  "s78_5k16_u": {
+    "name": "s78_5k16_u",
+    "adapter": "auto",
+    "ckpt": "outputs\\pd_here_s60\\stage78\\s78_5k16_u\\ema_last.pt",
+    "sha256": "54b7ca385f31a3a44d808a8022ed0af60fc52b04e06c2b6be104812299170f24",
+    "seeds": [
+      73,
+      173,
+      273
+    ],
+    "epochs": 40,
+    "total_elapsed_s": 663.5,
+    "layer2": {
+      "retrieval": {
+        "s2_l8_top1": 10.0,
+        "s2_l8_gc_top1": 11.0,
+        "s2_l8_cos_gap": 0.0195,
+        "s2_venus_top1": 38.0,
+        "s2_venus_gc_top1": 43.5,
+        "elapsed_s": 7.3
+      },
+      "sar_thermal": {
+        "sar_c2c3_miou": 38.36,
+        "sar_c2c3_oa": 57.19,
+        "thermal_c2_k": 7.26,
+        "elapsed_s": 75.7
+      },
+      "total_elapsed_s": 87.2
+    },
+    "tasks": {
+      "sen12_landslides": {
+        "status": "OK",
+        "post_only": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            15.4761,
+            15.1092,
+            15.3702
+          ],
+          "val_mean": 15.3185,
+          "val_sd": 0.1888,
+          "test_scores": [
+            15.1318,
+            14.8295,
+            15.1852
+          ],
+          "test_mean": 15.0488,
+          "test_sd": 0.1918,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            26.2861,
+            25.8287,
+            26.3666
+          ],
+          "test_f1_mean": 26.1605,
+          "standardized": {
+            "metric": "fg_iou",
+            "seeds": [
+              73,
+              173,
+              273
+            ],
+            "val_scores": [
+              7.6057,
+              7.5713,
+              7.6798
+            ],
+            "val_mean": 7.6189,
+            "val_sd": 0.0554,
+            "test_scores": [
+              7.6522,
+              7.6128,
+              7.7864
+            ],
+            "test_mean": 7.6838,
+            "test_sd": 0.091,
+            "n_val_units": 13,
+            "n_test_units": 13,
+            "test_f1_scores": [
+              14.2166,
+              14.1485,
+              14.4479
+            ],
+            "test_f1_mean": 14.271
+          }
+        },
+        "repeat_post": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            15.7471,
+            13.5924,
+            16.2486
+          ],
+          "val_mean": 15.196,
+          "val_sd": 1.4112,
+          "test_scores": [
+            15.2198,
+            13.3217,
+            15.7174
+          ],
+          "test_mean": 14.753,
+          "test_sd": 1.2642,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            26.4188,
+            23.5113,
+            27.1652
+          ],
+          "test_f1_mean": 25.6984,
+          "standardized": {
+            "metric": "fg_iou",
+            "seeds": [
+              73,
+              173,
+              273
+            ],
+            "val_scores": [
+              8.6408,
+              8.2692,
+              9.0749
+            ],
+            "val_mean": 8.6616,
+            "val_sd": 0.4033,
+            "test_scores": [
+              8.3744,
+              8.5132,
+              9.092
+            ],
+            "test_mean": 8.6599,
+            "test_sd": 0.3806,
+            "n_val_units": 13,
+            "n_test_units": 13,
+            "test_f1_scores": [
+              15.4546,
+              15.6906,
+              16.6684
+            ],
+            "test_f1_mean": 15.9379
+          }
+        },
+        "real_bitemp": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            17.1288,
+            16.5303,
+            17.2361
+          ],
+          "val_mean": 16.9651,
+          "val_sd": 0.3803,
+          "test_scores": [
+            15.7934,
+            15.4134,
+            15.5224
+          ],
+          "test_mean": 15.5764,
+          "test_sd": 0.1957,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            27.2786,
+            26.7099,
+            26.8734
+          ],
+          "test_f1_mean": 26.954,
+          "standardized": {
+            "metric": "fg_iou",
+            "seeds": [
+              73,
+              173,
+              273
+            ],
+            "val_scores": [
+              14.256,
+              14.3923,
+              14.2074
+            ],
+            "val_mean": 14.2852,
+            "val_sd": 0.0959,
+            "test_scores": [
+              12.6306,
+              12.771,
+              12.7444
+            ],
+            "test_mean": 12.7153,
+            "test_sd": 0.0746,
+            "n_val_units": 13,
+            "n_test_units": 13,
+            "test_f1_scores": [
+              22.4284,
+              22.6494,
+              22.6076
+            ],
+            "test_f1_mean": 22.5618
+          }
+        },
+        "val_delta_temp": 1.7691,
+        "test_delta_temp": 0.8234,
+        "elapsed_s": 321.4
+      },
+      "sen1floods11_s1": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          46.6865,
+          47.9741,
+          46.7921
+        ],
+        "val_mean": 47.1509,
+        "val_sd": 0.7149,
+        "test_scores": [
+          46.9112,
+          49.151,
+          48.6416
+        ],
+        "test_mean": 48.2346,
+        "test_sd": 1.1741,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          63.8634,
+          65.9077,
+          65.4481
+        ],
+        "test_f1_mean": 65.0731,
+        "standardized": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            46.7411,
+            47.3044,
+            47.1479
+          ],
+          "val_mean": 47.0645,
+          "val_sd": 0.2908,
+          "test_scores": [
+            46.7836,
+            47.1504,
+            47.6277
+          ],
+          "test_mean": 47.1872,
+          "test_sd": 0.4233,
+          "n_val_units": 10,
+          "n_test_units": 10,
+          "test_f1_scores": [
+            63.745,
+            64.0847,
+            64.5241
+          ],
+          "test_f1_mean": 64.1179
+        },
+        "status": "OK",
+        "elapsed_s": 18.8
+      },
+      "chesapeake_naip": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          53.6926,
+          53.4399,
+          53.6286
+        ],
+        "val_mean": 53.587,
+        "val_sd": 0.1314,
+        "test_scores": [
+          54.2286,
+          54.0556,
+          54.2026
+        ],
+        "test_mean": 54.1623,
+        "test_sd": 0.0933,
+        "n_val_units": 30,
+        "n_test_units": 119,
+        "standardized": {
+          "metric": "miou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            53.201,
+            53.1949,
+            53.2005
+          ],
+          "val_mean": 53.1988,
+          "val_sd": 0.0034,
+          "test_scores": [
+            53.8356,
+            53.8659,
+            53.8634
+          ],
+          "test_mean": 53.855,
+          "test_sd": 0.0168,
+          "n_val_units": 30,
+          "n_test_units": 119
+        },
+        "status": "OK",
+        "elapsed_s": 153.6
+      },
+      "sen1floods11_s2": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          69.4112,
+          71.0998,
+          70.2409
+        ],
+        "val_mean": 70.2506,
+        "val_sd": 0.8443,
+        "test_scores": [
+          73.1891,
+          74.5975,
+          73.7304
+        ],
+        "test_mean": 73.839,
+        "test_sd": 0.7105,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          84.5193,
+          85.4508,
+          84.8791
+        ],
+        "test_f1_mean": 84.9497,
+        "standardized": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            63.6139,
+            63.0407,
+            64.3095
+          ],
+          "val_mean": 63.6547,
+          "val_sd": 0.6354,
+          "test_scores": [
+            68.9145,
+            68.3668,
+            69.7176
+          ],
+          "test_mean": 68.9996,
+          "test_sd": 0.6794,
+          "n_val_units": 10,
+          "n_test_units": 10,
+          "test_f1_scores": [
+            81.5969,
+            81.2117,
+            82.1572
+          ],
+          "test_f1_mean": 81.6553
+        },
+        "status": "OK",
+        "elapsed_s": 9.3
+      },
+      "mados": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          47.6542,
+          48.3767,
+          46.2439
+        ],
+        "val_mean": 47.4249,
+        "val_sd": 1.0847,
+        "test_scores": [
+          38.8905,
+          38.4184,
+          38.1786
+        ],
+        "test_mean": 38.4958,
+        "test_sd": 0.3622,
+        "n_val_units": 642,
+        "n_test_units": 728,
+        "standardized": {
+          "metric": "miou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            49.0796,
+            48.6948,
+            46.3897
+          ],
+          "val_mean": 48.0547,
+          "val_sd": 1.4547,
+          "test_scores": [
+            46.5995,
+            47.0411,
+            46.8411
+          ],
+          "test_mean": 46.8272,
+          "test_sd": 0.2211,
+          "n_val_units": 642,
+          "n_test_units": 728
+        },
+        "status": "OK",
+        "elapsed_s": 56.3
+      },
+      "hls": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          57.0097,
+          57.0587,
+          56.3483
+        ],
+        "val_mean": 56.8056,
+        "val_sd": 0.3968,
+        "test_scores": [
+          51.3151,
+          51.9427,
+          51.3137
+        ],
+        "test_mean": 51.5238,
+        "test_sd": 0.3627,
+        "n_val_units": 54,
+        "n_test_units": 264,
+        "test_f1_scores": [
+          67.8255,
+          68.3714,
+          67.8243
+        ],
+        "test_f1_mean": 68.0071,
+        "standardized": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            60.2297,
+            60.0531,
+            59.4831
+          ],
+          "val_mean": 59.922,
+          "val_sd": 0.3902,
+          "test_scores": [
+            53.1863,
+            53.0615,
+            53.1158
+          ],
+          "test_mean": 53.1212,
+          "test_sd": 0.0626,
+          "n_val_units": 54,
+          "n_test_units": 264,
+          "test_f1_scores": [
+            69.44,
+            69.3335,
+            69.3799
+          ],
+          "test_f1_mean": 69.3845
+        },
+        "status": "OK",
+        "elapsed_s": 14.1
+      },
+      "biomassters": {
+        "status": "MISSING_DATA",
+        "ready": false,
+        "expected_dir": "N:\\Users\\yzh\\Disater\\earth-representation\\data\\raw\\biomassters",
+        "source": "https://www.drivendata.org/competitions/99/biomass-estimation/ (S1/S2 AGB RMSE)",
+        "role": "Secondary / Exploratory quantitative regression (Mg/ha)"
+      }
+    }
+  },
+  "s78_5k16_f": {
+    "name": "s78_5k16_f",
+    "adapter": "auto",
+    "ckpt": "outputs\\pd_here_s60\\stage78\\s78_5k16_f\\ema_last.pt",
+    "sha256": "dc19952727a24a318ceb056730716f634aa64d6b5f2e2d39b4642002e7ed62b1",
+    "seeds": [
+      73,
+      173,
+      273
+    ],
+    "epochs": 40,
+    "total_elapsed_s": 332.2,
+    "layer2": {
+      "retrieval": {
+        "s2_l8_top1": 10.5,
+        "s2_l8_gc_top1": 11.83,
+        "s2_l8_cos_gap": 0.0301,
+        "s2_venus_top1": 42.83,
+        "s2_venus_gc_top1": 51.67,
+        "elapsed_s": 5.4
+      },
+      "sar_thermal": {
+        "sar_c2c3_miou": 41.72,
+        "sar_c2c3_oa": 59.01,
+        "thermal_c2_k": 7.14,
+        "elapsed_s": 44.6
+      },
+      "total_elapsed_s": 52.6
+    },
+    "tasks": {
+      "sen12_landslides": {
+        "status": "OK",
+        "post_only": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            15.0533,
+            15.7742,
+            15.13
+          ],
+          "val_mean": 15.3192,
+          "val_sd": 0.3959,
+          "test_scores": [
+            14.4915,
+            15.2789,
+            14.5517
+          ],
+          "test_mean": 14.774,
+          "test_sd": 0.4383,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            25.3145,
+            26.5077,
+            25.4063
+          ],
+          "test_f1_mean": 25.7428,
+          "standardized": {
+            "metric": "fg_iou",
+            "seeds": [
+              73,
+              173,
+              273
+            ],
+            "val_scores": [
+              7.8925,
+              7.8042,
+              7.7862
+            ],
+            "val_mean": 7.8276,
+            "val_sd": 0.0569,
+            "test_scores": [
+              8.3423,
+              8.3613,
+              8.4392
+            ],
+            "test_mean": 8.3809,
+            "test_sd": 0.0513,
+            "n_val_units": 13,
+            "n_test_units": 13,
+            "test_f1_scores": [
+              15.3998,
+              15.4323,
+              15.5649
+            ],
+            "test_f1_mean": 15.4657
+          }
+        },
+        "repeat_post": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            16.1649,
+            15.8747,
+            15.9882
+          ],
+          "val_mean": 16.0093,
+          "val_sd": 0.1462,
+          "test_scores": [
+            15.4282,
+            15.6565,
+            15.2703
+          ],
+          "test_mean": 15.4517,
+          "test_sd": 0.1942,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            26.7321,
+            27.0741,
+            26.4948
+          ],
+          "test_f1_mean": 26.767,
+          "standardized": {
+            "metric": "fg_iou",
+            "seeds": [
+              73,
+              173,
+              273
+            ],
+            "val_scores": [
+              9.4726,
+              9.1189,
+              9.1804
+            ],
+            "val_mean": 9.2573,
+            "val_sd": 0.189,
+            "test_scores": [
+              9.024,
+              9.125,
+              9.1728
+            ],
+            "test_mean": 9.1073,
+            "test_sd": 0.076,
+            "n_val_units": 13,
+            "n_test_units": 13,
+            "test_f1_scores": [
+              16.5541,
+              16.724,
+              16.8041
+            ],
+            "test_f1_mean": 16.6941
+          }
+        },
+        "real_bitemp": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            16.5984,
+            17.8362,
+            18.4763
+          ],
+          "val_mean": 17.637,
+          "val_sd": 0.9547,
+          "test_scores": [
+            15.7303,
+            16.7324,
+            16.8157
+          ],
+          "test_mean": 16.4261,
+          "test_sd": 0.604,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            27.1844,
+            28.668,
+            28.7901
+          ],
+          "test_f1_mean": 28.2142,
+          "standardized": {
+            "metric": "fg_iou",
+            "seeds": [
+              73,
+              173,
+              273
+            ],
+            "val_scores": [
+              16.1294,
+              15.0338,
+              15.3121
+            ],
+            "val_mean": 15.4918,
+            "val_sd": 0.5695,
+            "test_scores": [
+              14.0621,
+              13.5574,
+              13.6293
+            ],
+            "test_mean": 13.7496,
+            "test_sd": 0.273,
+            "n_val_units": 13,
+            "n_test_units": 13,
+            "test_f1_scores": [
+              24.657,
+              23.8776,
+              23.989
+            ],
+            "test_f1_mean": 24.1745
+          }
+        },
+        "val_delta_temp": 1.6277,
+        "test_delta_temp": 0.9744,
+        "elapsed_s": 134.7
+      },
+      "sen1floods11_s1": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          45.8609,
+          49.1691,
+          45.7035
+        ],
+        "val_mean": 46.9112,
+        "val_sd": 1.957,
+        "test_scores": [
+          46.9999,
+          50.5936,
+          48.4886
+        ],
+        "test_mean": 48.694,
+        "test_sd": 1.8056,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          63.9455,
+          67.1922,
+          65.3096
+        ],
+        "test_f1_mean": 65.4824,
+        "standardized": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            46.1662,
+            47.1018,
+            47.2002
+          ],
+          "val_mean": 46.8227,
+          "val_sd": 0.5707,
+          "test_scores": [
+            46.2875,
+            47.3497,
+            47.4502
+          ],
+          "test_mean": 47.0291,
+          "test_sd": 0.6442,
+          "n_val_units": 10,
+          "n_test_units": 10,
+          "test_f1_scores": [
+            63.2829,
+            64.2685,
+            64.361
+          ],
+          "test_f1_mean": 63.9708
+        },
+        "status": "OK",
+        "elapsed_s": 14.4
+      },
+      "chesapeake_naip": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          54.2316,
+          54.3142,
+          54.2448
+        ],
+        "val_mean": 54.2635,
+        "val_sd": 0.0444,
+        "test_scores": [
+          54.8389,
+          54.8725,
+          54.8618
+        ],
+        "test_mean": 54.8577,
+        "test_sd": 0.0172,
+        "n_val_units": 30,
+        "n_test_units": 119,
+        "standardized": {
+          "metric": "miou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            53.9309,
+            53.9334,
+            53.9617
+          ],
+          "val_mean": 53.942,
+          "val_sd": 0.0171,
+          "test_scores": [
+            54.5518,
+            54.5902,
+            54.5947
+          ],
+          "test_mean": 54.5789,
+          "test_sd": 0.0236,
+          "n_val_units": 30,
+          "n_test_units": 119
+        },
+        "status": "OK",
+        "elapsed_s": 58.0
+      },
+      "sen1floods11_s2": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          69.4263,
+          71.6213,
+          70.3641
+        ],
+        "val_mean": 70.4706,
+        "val_sd": 1.1014,
+        "test_scores": [
+          72.3222,
+          73.8659,
+          73.1527
+        ],
+        "test_mean": 73.1136,
+        "test_sd": 0.7726,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          83.9383,
+          84.9688,
+          84.495
+        ],
+        "test_f1_mean": 84.4674,
+        "standardized": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            61.8708,
+            61.7092,
+            62.9399
+          ],
+          "val_mean": 62.1733,
+          "val_sd": 0.6688,
+          "test_scores": [
+            70.2395,
+            69.8867,
+            70.3922
+          ],
+          "test_mean": 70.1728,
+          "test_sd": 0.2593,
+          "n_val_units": 10,
+          "n_test_units": 10,
+          "test_f1_scores": [
+            82.5185,
+            82.2745,
+            82.6237
+          ],
+          "test_f1_mean": 82.4722
+        },
+        "status": "OK",
+        "elapsed_s": 7.8
+      },
+      "mados": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          52.9189,
+          51.576,
+          50.464
+        ],
+        "val_mean": 51.653,
+        "val_sd": 1.2293,
+        "test_scores": [
+          42.4621,
+          41.3597,
+          42.3022
+        ],
+        "test_mean": 42.0413,
+        "test_sd": 0.5957,
+        "n_val_units": 642,
+        "n_test_units": 728,
+        "standardized": {
+          "metric": "miou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            50.8939,
+            52.9143,
+            47.0574
+          ],
+          "val_mean": 50.2885,
+          "val_sd": 2.975,
+          "test_scores": [
+            51.4873,
+            49.4474,
+            44.4467
+          ],
+          "test_mean": 48.4605,
+          "test_sd": 3.6226,
+          "n_val_units": 642,
+          "n_test_units": 728
+        },
+        "status": "OK",
+        "elapsed_s": 50.7
+      },
+      "hls": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          58.8666,
+          58.9108,
+          58.7551
+        ],
+        "val_mean": 58.8442,
+        "val_sd": 0.0802,
+        "test_scores": [
+          53.9813,
+          54.2483,
+          53.5943
+        ],
+        "test_mean": 53.9413,
+        "test_sd": 0.3288,
+        "n_val_units": 54,
+        "n_test_units": 264,
+        "test_f1_scores": [
+          70.1141,
+          70.3389,
+          69.7868
+        ],
+        "test_f1_mean": 70.0799,
+        "standardized": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            55.4008,
+            56.0176,
+            55.2403
+          ],
+          "val_mean": 55.5529,
+          "val_sd": 0.4104,
+          "test_scores": [
+            54.9742,
+            55.3627,
+            55.4223
+          ],
+          "test_mean": 55.2531,
+          "test_sd": 0.2433,
+          "n_val_units": 54,
+          "n_test_units": 264,
+          "test_f1_scores": [
+            70.9463,
+            71.269,
+            71.3184
+          ],
+          "test_f1_mean": 71.1779
+        },
+        "status": "OK",
+        "elapsed_s": 12.2
+      },
+      "biomassters": {
+        "status": "MISSING_DATA",
+        "ready": false,
+        "expected_dir": "N:\\Users\\yzh\\Disater\\earth-representation\\data\\raw\\biomassters",
+        "source": "https://www.drivendata.org/competitions/99/biomass-estimation/ (S1/S2 AGB RMSE)",
+        "role": "Secondary / Exploratory quantitative regression (Mg/ha)"
+      }
+    }
+  },
+  "s77_ep00": {
+    "name": "s77_ep00",
+    "adapter": "stage77",
+    "ckpt": "outputs\\pd_here_s60\\stage77\\ema_ep00.pt",
+    "sha256": "372f2d1c465c1dd14e0155dd028b43ec5dfdb9d4b6757202f532de358679f558",
+    "seeds": [
+      73,
+      173,
+      273
+    ],
+    "epochs": 40,
+    "total_elapsed_s": 335.7,
+    "layer2": {
+      "retrieval": {
+        "s2_l8_top1": 2.17,
+        "s2_l8_gc_top1": 2.17,
+        "s2_l8_cos_gap": 0.01,
+        "s2_venus_top1": 6.83,
+        "s2_venus_gc_top1": 8.0,
+        "elapsed_s": 7.4
+      },
+      "sar_thermal": {
+        "sar_c2c3_miou": 31.32,
+        "sar_c2c3_oa": 53.66,
+        "thermal_c2_k": 7.75,
+        "elapsed_s": 43.1
+      },
+      "total_elapsed_s": 53.5
+    },
+    "tasks": {
+      "sen12_landslides": {
+        "status": "OK",
+        "post_only": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            4.8593,
+            5.0608,
+            5.6802
+          ],
+          "val_mean": 5.2001,
+          "val_sd": 0.4278,
+          "test_scores": [
+            4.7718,
+            5.2447,
+            5.6217
+          ],
+          "test_mean": 5.2127,
+          "test_sd": 0.4259,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            9.1089,
+            9.9666,
+            10.6451
+          ],
+          "test_f1_mean": 9.9069
+        },
+        "repeat_post": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            2.9315,
+            6.3621,
+            2.7985
+          ],
+          "val_mean": 4.0307,
+          "val_sd": 2.0201,
+          "test_scores": [
+            2.6189,
+            5.5428,
+            2.4625
+          ],
+          "test_mean": 3.5414,
+          "test_sd": 1.735,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            5.1042,
+            10.5035,
+            4.8066
+          ],
+          "test_f1_mean": 6.8048
+        },
+        "real_bitemp": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            7.808,
+            8.3012,
+            6.2209
+          ],
+          "val_mean": 7.4434,
+          "val_sd": 1.087,
+          "test_scores": [
+            6.267,
+            6.6255,
+            5.2595
+          ],
+          "test_mean": 6.0507,
+          "test_sd": 0.7082,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            11.7948,
+            12.4275,
+            9.9934
+          ],
+          "test_f1_mean": 11.4052
+        },
+        "val_delta_temp": 3.4127,
+        "test_delta_temp": 2.5093,
+        "elapsed_s": 127.8
+      },
+      "sen1floods11_s1": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          41.6604,
+          40.7714,
+          40.6522
+        ],
+        "val_mean": 41.028,
+        "val_sd": 0.5509,
+        "test_scores": [
+          42.3509,
+          42.1306,
+          41.6233
+        ],
+        "test_mean": 42.0349,
+        "test_sd": 0.3731,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          59.5021,
+          59.2844,
+          58.7803
+        ],
+        "test_f1_mean": 59.1889,
+        "status": "OK",
+        "elapsed_s": 13.4
+      },
+      "chesapeake_naip": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          37.9378,
+          37.8558,
+          37.9174
+        ],
+        "val_mean": 37.9037,
+        "val_sd": 0.0427,
+        "test_scores": [
+          39.9049,
+          39.814,
+          39.9291
+        ],
+        "test_mean": 39.8827,
+        "test_sd": 0.0607,
+        "n_val_units": 30,
+        "n_test_units": 119,
+        "status": "OK",
+        "elapsed_s": 71.0
+      },
+      "sen1floods11_s2": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          35.9529,
+          36.1023,
+          34.9311
+        ],
+        "val_mean": 35.6621,
+        "val_sd": 0.6375,
+        "test_scores": [
+          52.0353,
+          51.1512,
+          51.7284
+        ],
+        "test_mean": 51.6383,
+        "test_sd": 0.4489,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          68.4516,
+          67.6821,
+          68.1856
+        ],
+        "test_f1_mean": 68.1064,
+        "status": "OK",
+        "elapsed_s": 11.6
+      },
+      "mados": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          29.6785,
+          29.7959,
+          30.2327
+        ],
+        "val_mean": 29.9024,
+        "val_sd": 0.292,
+        "test_scores": [
+          26.3907,
+          26.3272,
+          26.4102
+        ],
+        "test_mean": 26.376,
+        "test_sd": 0.0434,
+        "n_val_units": 642,
+        "n_test_units": 728,
+        "status": "OK",
+        "elapsed_s": 44.5
+      },
+      "hls": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          19.6962,
+          24.2351,
+          18.8627
+        ],
+        "val_mean": 20.9313,
+        "val_sd": 2.8913,
+        "test_scores": [
+          14.5346,
+          18.2127,
+          13.6009
+        ],
+        "test_mean": 15.4494,
+        "test_sd": 2.4382,
+        "n_val_units": 54,
+        "n_test_units": 264,
+        "test_f1_scores": [
+          25.3803,
+          30.8135,
+          23.9451
+        ],
+        "test_f1_mean": 26.713,
+        "status": "OK",
+        "elapsed_s": 12.4
+      },
+      "biomassters": {
+        "status": "MISSING_DATA",
+        "ready": false,
+        "expected_dir": "N:\\Users\\yzh\\Disater\\earth-representation\\data\\raw\\biomassters",
+        "source": "https://www.drivendata.org/competitions/99/biomass-estimation/ (S1/S2 AGB RMSE)",
+        "role": "Secondary / Exploratory quantitative regression (Mg/ha)"
+      }
+    }
+  },
+  "s77_5k16_u": {
+    "name": "s77_5k16_u",
+    "adapter": "stage77",
+    "ckpt": "outputs\\pd_here_s60\\stage77\\s77_5k16_u\\ema_last.pt",
+    "sha256": "db77c56ab1e7710f5281b0d51052ce686671c245ea38b7c16a9446d8e995b2c5",
+    "seeds": [
+      73,
+      173,
+      273
+    ],
+    "epochs": 40,
+    "total_elapsed_s": 318.0,
+    "layer2": {
+      "retrieval": {
+        "s2_l8_top1": 2.33,
+        "s2_l8_gc_top1": 2.17,
+        "s2_l8_cos_gap": 0.003,
+        "s2_venus_top1": 18.0,
+        "s2_venus_gc_top1": 19.33,
+        "elapsed_s": 7.4
+      },
+      "sar_thermal": {
+        "sar_c2c3_miou": 34.21,
+        "sar_c2c3_oa": 51.74,
+        "thermal_c2_k": 7.69,
+        "elapsed_s": 61.7
+      },
+      "total_elapsed_s": 73.4
+    },
+    "tasks": {
+      "sen12_landslides": {
+        "status": "OK",
+        "post_only": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            8.3356,
+            2.6976,
+            3.9919
+          ],
+          "val_mean": 5.0084,
+          "val_sd": 2.9532,
+          "test_scores": [
+            7.3446,
+            2.2203,
+            3.4334
+          ],
+          "test_mean": 4.3328,
+          "test_sd": 2.6779,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            13.6841,
+            4.3441,
+            6.6388
+          ],
+          "test_f1_mean": 8.2223
+        },
+        "repeat_post": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            4.8882,
+            4.4948,
+            7.4704
+          ],
+          "val_mean": 5.6178,
+          "val_sd": 1.6164,
+          "test_scores": [
+            4.3601,
+            3.5476,
+            7.1815
+          ],
+          "test_mean": 5.0297,
+          "test_sd": 1.9073,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            8.3559,
+            6.8521,
+            13.4006
+          ],
+          "test_f1_mean": 9.5362
+        },
+        "real_bitemp": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            12.0775,
+            9.1255,
+            10.2585
+          ],
+          "val_mean": 10.4872,
+          "val_sd": 1.4892,
+          "test_scores": [
+            10.6011,
+            8.1126,
+            9.6393
+          ],
+          "test_mean": 9.451,
+          "test_sd": 1.2549,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            19.17,
+            15.0078,
+            17.5836
+          ],
+          "test_f1_mean": 17.2538
+        },
+        "val_delta_temp": 4.8694,
+        "test_delta_temp": 4.4213,
+        "elapsed_s": 113.2
+      },
+      "sen1floods11_s1": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          24.8909,
+          19.5762,
+          28.9782
+        ],
+        "val_mean": 24.4818,
+        "val_sd": 4.7143,
+        "test_scores": [
+          23.7739,
+          15.7745,
+          26.045
+        ],
+        "test_mean": 21.8645,
+        "test_sd": 5.3949,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          38.415,
+          27.2504,
+          41.3266
+        ],
+        "test_f1_mean": 35.664,
+        "status": "OK",
+        "elapsed_s": 13.6
+      },
+      "chesapeake_naip": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          41.557,
+          41.5857,
+          41.614
+        ],
+        "val_mean": 41.5856,
+        "val_sd": 0.0285,
+        "test_scores": [
+          42.6921,
+          42.6339,
+          42.6755
+        ],
+        "test_mean": 42.6672,
+        "test_sd": 0.03,
+        "n_val_units": 30,
+        "n_test_units": 119,
+        "status": "OK",
+        "elapsed_s": 57.2
+      },
+      "sen1floods11_s2": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          41.7754,
+          40.2914,
+          39.659
+        ],
+        "val_mean": 40.5753,
+        "val_sd": 1.0864,
+        "test_scores": [
+          55.0288,
+          53.5181,
+          52.803
+        ],
+        "test_mean": 53.7833,
+        "test_sd": 1.1364,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          70.9917,
+          69.7222,
+          69.1125
+        ],
+        "test_f1_mean": 69.9421,
+        "status": "OK",
+        "elapsed_s": 9.5
+      },
+      "mados": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          30.0563,
+          31.6137,
+          30.8235
+        ],
+        "val_mean": 30.8312,
+        "val_sd": 0.7787,
+        "test_scores": [
+          22.7977,
+          23.8486,
+          24.0082
+        ],
+        "test_mean": 23.5515,
+        "test_sd": 0.6577,
+        "n_val_units": 642,
+        "n_test_units": 728,
+        "status": "OK",
+        "elapsed_s": 40.1
+      },
+      "hls": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          14.9692,
+          14.0481,
+          14.6801
+        ],
+        "val_mean": 14.5658,
+        "val_sd": 0.4711,
+        "test_scores": [
+          11.9784,
+          11.6424,
+          11.739
+        ],
+        "test_mean": 11.7866,
+        "test_sd": 0.173,
+        "n_val_units": 54,
+        "n_test_units": 264,
+        "test_f1_scores": [
+          21.3941,
+          20.8566,
+          21.0114
+        ],
+        "test_f1_mean": 21.0874,
+        "status": "OK",
+        "elapsed_s": 9.5
+      },
+      "biomassters": {
+        "status": "MISSING_DATA",
+        "ready": false,
+        "expected_dir": "N:\\Users\\yzh\\Disater\\earth-representation\\data\\raw\\biomassters",
+        "source": "https://www.drivendata.org/competitions/99/biomass-estimation/ (S1/S2 AGB RMSE)",
+        "role": "Secondary / Exploratory quantitative regression (Mg/ha)"
+      }
+    }
+  },
+  "s77_5k16_f": {
+    "name": "s77_5k16_f",
+    "adapter": "stage77",
+    "ckpt": "outputs\\pd_here_s60\\stage77\\s77_5k16_f\\ema_last.pt",
+    "sha256": "a3dbb518f41da2f8e9c47f0a4b198123a117653c7f7722f90f9c55326bcf7e9c",
+    "seeds": [
+      73,
+      173,
+      273
+    ],
+    "epochs": 40,
+    "total_elapsed_s": 345.4,
+    "layer2": {
+      "retrieval": {
+        "s2_l8_top1": 2.33,
+        "s2_l8_gc_top1": 1.67,
+        "s2_l8_cos_gap": 0.0043,
+        "s2_venus_top1": 16.5,
+        "s2_venus_gc_top1": 20.33,
+        "elapsed_s": 8.6
+      },
+      "sar_thermal": {
+        "sar_c2c3_miou": 36.95,
+        "sar_c2c3_oa": 52.6,
+        "thermal_c2_k": 7.66,
+        "elapsed_s": 62.3
+      },
+      "total_elapsed_s": 73.8
+    },
+    "tasks": {
+      "sen12_landslides": {
+        "status": "OK",
+        "post_only": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            7.3345,
+            4.1776,
+            7.1281
+          ],
+          "val_mean": 6.2134,
+          "val_sd": 1.7661,
+          "test_scores": [
+            6.8354,
+            3.7002,
+            6.6281
+          ],
+          "test_mean": 5.7212,
+          "test_sd": 1.7533,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            12.7962,
+            7.1364,
+            12.4323
+          ],
+          "test_f1_mean": 10.7883
+        },
+        "repeat_post": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            6.3618,
+            7.923,
+            6.8047
+          ],
+          "val_mean": 7.0298,
+          "val_sd": 0.8046,
+          "test_scores": [
+            5.886,
+            7.3058,
+            6.4229
+          ],
+          "test_mean": 6.5382,
+          "test_sd": 0.7169,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            11.1175,
+            13.6167,
+            12.0706
+          ],
+          "test_f1_mean": 12.2683
+        },
+        "real_bitemp": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            10.7077,
+            10.0578,
+            9.1472
+          ],
+          "val_mean": 9.9709,
+          "val_sd": 0.7839,
+          "test_scores": [
+            9.7865,
+            8.9005,
+            8.391
+          ],
+          "test_mean": 9.026,
+          "test_sd": 0.7062,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            17.8283,
+            16.3461,
+            15.4828
+          ],
+          "test_f1_mean": 16.5524
+        },
+        "val_delta_temp": 2.9411,
+        "test_delta_temp": 2.4878,
+        "elapsed_s": 107.8
+      },
+      "sen1floods11_s1": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          29.3415,
+          24.6057,
+          29.3677
+        ],
+        "val_mean": 27.7716,
+        "val_sd": 2.7418,
+        "test_scores": [
+          29.2391,
+          23.0216,
+          27.963
+        ],
+        "test_mean": 26.7412,
+        "test_sd": 3.2839,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          45.2481,
+          37.4269,
+          43.7048
+        ],
+        "test_f1_mean": 42.1266,
+        "status": "OK",
+        "elapsed_s": 14.7
+      },
+      "chesapeake_naip": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          43.4004,
+          43.4093,
+          43.4507
+        ],
+        "val_mean": 43.4201,
+        "val_sd": 0.0268,
+        "test_scores": [
+          44.1552,
+          44.0509,
+          44.1672
+        ],
+        "test_mean": 44.1244,
+        "test_sd": 0.064,
+        "n_val_units": 30,
+        "n_test_units": 119,
+        "status": "OK",
+        "elapsed_s": 62.2
+      },
+      "sen1floods11_s2": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          42.5913,
+          41.4973,
+          40.6628
+        ],
+        "val_mean": 41.5838,
+        "val_sd": 0.9672,
+        "test_scores": [
+          55.9727,
+          55.4728,
+          54.6521
+        ],
+        "test_mean": 55.3659,
+        "test_sd": 0.6668,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          71.7725,
+          71.3601,
+          70.6775
+        ],
+        "test_f1_mean": 71.27,
+        "status": "OK",
+        "elapsed_s": 8.9
+      },
+      "mados": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          32.5405,
+          34.3606,
+          33.3185
+        ],
+        "val_mean": 33.4065,
+        "val_sd": 0.9132,
+        "test_scores": [
+          26.5601,
+          26.4312,
+          27.081
+        ],
+        "test_mean": 26.6908,
+        "test_sd": 0.344,
+        "n_val_units": 642,
+        "n_test_units": 728,
+        "status": "OK",
+        "elapsed_s": 62.9
+      },
+      "hls": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          22.4005,
+          21.3669,
+          21.6712
+        ],
+        "val_mean": 21.8129,
+        "val_sd": 0.5312,
+        "test_scores": [
+          13.8543,
+          13.282,
+          13.3746
+        ],
+        "test_mean": 13.5036,
+        "test_sd": 0.3072,
+        "n_val_units": 54,
+        "n_test_units": 264,
+        "test_f1_scores": [
+          24.3369,
+          23.4495,
+          23.5937
+        ],
+        "test_f1_mean": 23.7934,
+        "status": "OK",
+        "elapsed_s": 13.3
+      },
+      "biomassters": {
+        "status": "MISSING_DATA",
+        "ready": false,
+        "expected_dir": "N:\\Users\\yzh\\Disater\\earth-representation\\data\\raw\\biomassters",
+        "source": "https://www.drivendata.org/competitions/99/biomass-estimation/ (S1/S2 AGB RMSE)",
+        "role": "Secondary / Exploratory quantitative regression (Mg/ha)"
+      }
+    }
+  },
+  "s76_ep00": {
+    "name": "s76_ep00",
+    "adapter": "stage76",
+    "ckpt": "outputs\\pd_here_s60\\stage76\\ema_ep00.pt",
+    "sha256": "a9bcbbecdc0c86383c4bf984045d368bd7e89203d143f821489db006439fa623",
+    "seeds": [
+      73,
+      173,
+      273
+    ],
+    "epochs": 40,
+    "total_elapsed_s": 243.9,
+    "layer2": {
+      "retrieval": {
+        "s2_l8_top1": 13.67,
+        "s2_l8_gc_top1": 14.33,
+        "s2_l8_cos_gap": 0.0273,
+        "s2_venus_top1": 37.33,
+        "s2_venus_gc_top1": 47.67,
+        "elapsed_s": 5.4
+      },
+      "sar_thermal": {
+        "sar_c2c3_miou": 35.78,
+        "sar_c2c3_oa": 54.75,
+        "thermal_c2_k": 7.39,
+        "elapsed_s": 56.2
+      },
+      "total_elapsed_s": 66.1
+    },
+    "tasks": {
+      "sen12_landslides": {
+        "status": "OK",
+        "post_only": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            16.1793,
+            16.4455,
+            16.4453
+          ],
+          "val_mean": 16.3567,
+          "val_sd": 0.1536,
+          "test_scores": [
+            15.4721,
+            15.6813,
+            15.6057
+          ],
+          "test_mean": 15.5864,
+          "test_sd": 0.1059,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            26.798,
+            27.1112,
+            26.9981
+          ],
+          "test_f1_mean": 26.9691
+        },
+        "repeat_post": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            14.303,
+            14.9773,
+            12.687
+          ],
+          "val_mean": 13.9891,
+          "val_sd": 1.177,
+          "test_scores": [
+            13.5929,
+            14.9498,
+            12.2535
+          ],
+          "test_mean": 13.5987,
+          "test_sd": 1.3482,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            23.9326,
+            26.011,
+            21.8318
+          ],
+          "test_f1_mean": 23.9251
+        },
+        "real_bitemp": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            17.0013,
+            16.9623,
+            17.1343
+          ],
+          "val_mean": 17.0326,
+          "val_sd": 0.0902,
+          "test_scores": [
+            15.943,
+            15.9259,
+            16.022
+          ],
+          "test_mean": 15.9636,
+          "test_sd": 0.0513,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            27.5014,
+            27.476,
+            27.619
+          ],
+          "test_f1_mean": 27.5321
+        },
+        "val_delta_temp": 3.0435,
+        "test_delta_temp": 2.3649,
+        "elapsed_s": 72.9
+      },
+      "sen1floods11_s1": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          49.3381,
+          50.0425,
+          49.0172
+        ],
+        "val_mean": 49.4659,
+        "val_sd": 0.5245,
+        "test_scores": [
+          51.1949,
+          50.3022,
+          50.5536
+        ],
+        "test_mean": 50.6836,
+        "test_sd": 0.4603,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          67.7204,
+          66.9347,
+          67.157
+        ],
+        "test_f1_mean": 67.2707,
+        "status": "OK",
+        "elapsed_s": 12.6
+      },
+      "chesapeake_naip": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          57.2307,
+          57.3461,
+          57.3985
+        ],
+        "val_mean": 57.3251,
+        "val_sd": 0.0858,
+        "test_scores": [
+          57.7643,
+          57.759,
+          57.8363
+        ],
+        "test_mean": 57.7865,
+        "test_sd": 0.0432,
+        "n_val_units": 30,
+        "n_test_units": 119,
+        "status": "OK",
+        "elapsed_s": 38.2
+      },
+      "sen1floods11_s2": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          67.2061,
+          67.235,
+          66.0546
+        ],
+        "val_mean": 66.8319,
+        "val_sd": 0.6733,
+        "test_scores": [
+          68.6499,
+          67.9825,
+          67.4571
+        ],
+        "test_mean": 68.0298,
+        "test_sd": 0.5978,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          81.4111,
+          80.94,
+          80.5664
+        ],
+        "test_f1_mean": 80.9725,
+        "status": "OK",
+        "elapsed_s": 7.9
+      },
+      "mados": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          60.0986,
+          62.0789,
+          63.4465
+        ],
+        "val_mean": 61.8747,
+        "val_sd": 1.6833,
+        "test_scores": [
+          58.3692,
+          57.679,
+          59.709
+        ],
+        "test_mean": 58.5857,
+        "test_sd": 1.0322,
+        "n_val_units": 642,
+        "n_test_units": 728,
+        "status": "OK",
+        "elapsed_s": 35.1
+      },
+      "hls": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          68.9546,
+          69.4589,
+          69.2491
+        ],
+        "val_mean": 69.2209,
+        "val_sd": 0.2533,
+        "test_scores": [
+          62.9639,
+          63.0224,
+          62.2248
+        ],
+        "test_mean": 62.737,
+        "test_sd": 0.4446,
+        "n_val_units": 54,
+        "n_test_units": 264,
+        "test_f1_scores": [
+          77.2734,
+          77.3175,
+          76.7143
+        ],
+        "test_f1_mean": 77.1017,
+        "status": "OK",
+        "elapsed_s": 9.3
+      },
+      "biomassters": {
+        "status": "MISSING_DATA",
+        "ready": false,
+        "expected_dir": "N:\\Users\\yzh\\Disater\\earth-representation\\data\\raw\\biomassters",
+        "source": "https://www.drivendata.org/competitions/99/biomass-estimation/ (S1/S2 AGB RMSE)",
+        "role": "Secondary / Exploratory quantitative regression (Mg/ha)"
+      }
+    }
+  },
+  "s76_5k16_u": {
+    "name": "s76_5k16_u",
+    "adapter": "stage76",
+    "ckpt": "outputs\\pd_here_s60\\stage76\\s76_5k16_u\\ema_last.pt",
+    "sha256": "5a1d169c366dc0546ba21ea16b48e254ed87e7447623907559aee1ac8ece42b0",
+    "seeds": [
+      73,
+      173,
+      273
+    ],
+    "epochs": 40,
+    "total_elapsed_s": 199.8,
+    "layer2": {
+      "retrieval": {
+        "s2_l8_top1": 21.17,
+        "s2_l8_gc_top1": 23.83,
+        "s2_l8_cos_gap": 0.0165,
+        "s2_venus_top1": 53.5,
+        "s2_venus_gc_top1": 60.5,
+        "elapsed_s": 3.6
+      },
+      "sar_thermal": {
+        "sar_c2c3_miou": 34.89,
+        "sar_c2c3_oa": 55.67,
+        "thermal_c2_k": 6.9,
+        "elapsed_s": 45.8
+      },
+      "total_elapsed_s": 52.5
+    },
+    "tasks": {
+      "sen12_landslides": {
+        "status": "OK",
+        "post_only": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            19.2827,
+            16.5485,
+            16.1314
+          ],
+          "val_mean": 17.3209,
+          "val_sd": 1.7117,
+          "test_scores": [
+            18.2753,
+            15.6683,
+            15.2271
+          ],
+          "test_mean": 16.3902,
+          "test_sd": 1.6474,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            30.903,
+            27.0918,
+            26.4297
+          ],
+          "test_f1_mean": 28.1415
+        },
+        "repeat_post": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            18.7571,
+            18.6105,
+            17.0366
+          ],
+          "val_mean": 18.1347,
+          "val_sd": 0.9538,
+          "test_scores": [
+            17.5334,
+            17.5985,
+            16.0585
+          ],
+          "test_mean": 17.0635,
+          "test_sd": 0.8709,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            29.8355,
+            29.9298,
+            27.6732
+          ],
+          "test_f1_mean": 29.1462
+        },
+        "real_bitemp": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            16.9872,
+            21.0504,
+            17.7409
+          ],
+          "val_mean": 18.5928,
+          "val_sd": 2.1614,
+          "test_scores": [
+            15.3068,
+            19.6224,
+            17.4028
+          ],
+          "test_mean": 17.444,
+          "test_sd": 2.1581,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            26.5497,
+            32.8072,
+            29.6463
+          ],
+          "test_f1_mean": 29.6677
+        },
+        "val_delta_temp": 0.4581,
+        "test_delta_temp": 0.3805,
+        "elapsed_s": 59.3
+      },
+      "sen1floods11_s1": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          50.7184,
+          50.3484,
+          49.8591
+        ],
+        "val_mean": 50.3086,
+        "val_sd": 0.431,
+        "test_scores": [
+          50.6953,
+          49.0734,
+          49.9496
+        ],
+        "test_mean": 49.9061,
+        "test_sd": 0.8118,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          67.2819,
+          65.8379,
+          66.6219
+        ],
+        "test_f1_mean": 66.5806,
+        "status": "OK",
+        "elapsed_s": 13.2
+      },
+      "chesapeake_naip": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          58.7831,
+          58.8163,
+          58.7942
+        ],
+        "val_mean": 58.7979,
+        "val_sd": 0.0169,
+        "test_scores": [
+          59.5616,
+          59.4321,
+          59.6239
+        ],
+        "test_mean": 59.5392,
+        "test_sd": 0.0978,
+        "n_val_units": 30,
+        "n_test_units": 119,
+        "status": "OK",
+        "elapsed_s": 31.4
+      },
+      "sen1floods11_s2": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          69.7936,
+          68.3792,
+          68.2796
+        ],
+        "val_mean": 68.8175,
+        "val_sd": 0.8468,
+        "test_scores": [
+          71.3702,
+          70.0433,
+          69.8921
+        ],
+        "test_mean": 70.4352,
+        "test_sd": 0.8133,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          83.2936,
+          82.3829,
+          82.2782
+        ],
+        "test_f1_mean": 82.6516,
+        "status": "OK",
+        "elapsed_s": 5.8
+      },
+      "mados": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          57.4459,
+          55.9462,
+          54.5128
+        ],
+        "val_mean": 55.9683,
+        "val_sd": 1.4667,
+        "test_scores": [
+          53.1819,
+          53.7769,
+          59.2686
+        ],
+        "test_mean": 55.4091,
+        "test_sd": 3.3556,
+        "n_val_units": 642,
+        "n_test_units": 728,
+        "status": "OK",
+        "elapsed_s": 28.0
+      },
+      "hls": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          69.6747,
+          69.356,
+          69.1877
+        ],
+        "val_mean": 69.4061,
+        "val_sd": 0.2473,
+        "test_scores": [
+          66.0418,
+          66.0227,
+          65.8944
+        ],
+        "test_mean": 65.9863,
+        "test_sd": 0.0802,
+        "n_val_units": 54,
+        "n_test_units": 264,
+        "test_f1_scores": [
+          79.5484,
+          79.5346,
+          79.4414
+        ],
+        "test_f1_mean": 79.5081,
+        "status": "OK",
+        "elapsed_s": 7.9
+      },
+      "biomassters": {
+        "status": "MISSING_DATA",
+        "ready": false,
+        "expected_dir": "N:\\Users\\yzh\\Disater\\earth-representation\\data\\raw\\biomassters",
+        "source": "https://www.drivendata.org/competitions/99/biomass-estimation/ (S1/S2 AGB RMSE)",
+        "role": "Secondary / Exploratory quantitative regression (Mg/ha)"
+      }
+    }
+  },
+  "s76_5k16_i": {
+    "name": "s76_5k16_i",
+    "adapter": "stage76",
+    "ckpt": "outputs\\pd_here_s60\\stage76\\s76_5k16_i\\ema_last.pt",
+    "sha256": "4453c620a484928966fe844cad35110f81ff27e3ccbd0671f4d5e2a24eed9ea0",
+    "seeds": [
+      73,
+      173,
+      273
+    ],
+    "epochs": 40,
+    "total_elapsed_s": 291.5,
+    "layer2": {
+      "retrieval": {
+        "s2_l8_top1": 28.17,
+        "s2_l8_gc_top1": 31.33,
+        "s2_l8_cos_gap": 0.0379,
+        "s2_venus_top1": 63.67,
+        "s2_venus_gc_top1": 68.0,
+        "elapsed_s": 6.4
+      },
+      "sar_thermal": {
+        "sar_c2c3_miou": 37.61,
+        "sar_c2c3_oa": 57.42,
+        "thermal_c2_k": 6.89,
+        "elapsed_s": 68.5
+      },
+      "total_elapsed_s": 81.1
+    },
+    "tasks": {
+      "sen12_landslides": {
+        "status": "OK",
+        "post_only": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            19.4259,
+            18.9419,
+            17.3486
+          ],
+          "val_mean": 18.5721,
+          "val_sd": 1.0869,
+          "test_scores": [
+            18.0217,
+            17.9905,
+            16.4983
+          ],
+          "test_mean": 17.5035,
+          "test_sd": 0.8707,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            30.5396,
+            30.4949,
+            28.3237
+          ],
+          "test_f1_mean": 29.7861
+        },
+        "repeat_post": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            18.2742,
+            16.8211,
+            13.6024
+          ],
+          "val_mean": 16.2326,
+          "val_sd": 2.3909,
+          "test_scores": [
+            17.1733,
+            15.8894,
+            12.2192
+          ],
+          "test_mean": 15.094,
+          "test_sd": 2.5711,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            29.3127,
+            27.4217,
+            21.7773
+          ],
+          "test_f1_mean": 26.1706
+        },
+        "real_bitemp": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            18.7035,
+            18.0876,
+            18.2429
+          ],
+          "val_mean": 18.3447,
+          "val_sd": 0.3203,
+          "test_scores": [
+            16.8587,
+            16.4441,
+            16.3888
+          ],
+          "test_mean": 16.5639,
+          "test_sd": 0.2568,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            28.8531,
+            28.2437,
+            28.1622
+          ],
+          "test_f1_mean": 28.4197
+        },
+        "val_delta_temp": 2.1121,
+        "test_delta_temp": 1.4699,
+        "elapsed_s": 72.1
+      },
+      "sen1floods11_s1": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          51.8612,
+          50.2002,
+          49.3125
+        ],
+        "val_mean": 50.458,
+        "val_sd": 1.2938,
+        "test_scores": [
+          51.7007,
+          47.6233,
+          49.2406
+        ],
+        "test_mean": 49.5215,
+        "test_sd": 2.0532,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          68.1614,
+          64.52,
+          65.9882
+        ],
+        "test_f1_mean": 66.2232,
+        "status": "OK",
+        "elapsed_s": 16.5
+      },
+      "chesapeake_naip": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          58.8059,
+          58.7642,
+          58.8392
+        ],
+        "val_mean": 58.8031,
+        "val_sd": 0.0376,
+        "test_scores": [
+          59.6424,
+          59.4645,
+          59.6464
+        ],
+        "test_mean": 59.5844,
+        "test_sd": 0.1039,
+        "n_val_units": 30,
+        "n_test_units": 119,
+        "status": "OK",
+        "elapsed_s": 52.7
+      },
+      "sen1floods11_s2": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          69.5162,
+          68.4014,
+          67.6259
+        ],
+        "val_mean": 68.5145,
+        "val_sd": 0.9502,
+        "test_scores": [
+          70.6541,
+          69.7114,
+          69.3254
+        ],
+        "test_mean": 69.897,
+        "test_sd": 0.6835,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          82.8039,
+          82.1529,
+          81.8842
+        ],
+        "test_f1_mean": 82.2803,
+        "status": "OK",
+        "elapsed_s": 7.5
+      },
+      "mados": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          61.7048,
+          60.4259,
+          60.7775
+        ],
+        "val_mean": 60.9694,
+        "val_sd": 0.6607,
+        "test_scores": [
+          59.1463,
+          56.9905,
+          59.0774
+        ],
+        "test_mean": 58.4047,
+        "test_sd": 1.2252,
+        "n_val_units": 642,
+        "n_test_units": 728,
+        "status": "OK",
+        "elapsed_s": 46.3
+      },
+      "hls": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          68.3823,
+          69.0919,
+          69.2288
+        ],
+        "val_mean": 68.901,
+        "val_sd": 0.4544,
+        "test_scores": [
+          66.4663,
+          66.3782,
+          66.6525
+        ],
+        "test_mean": 66.499,
+        "test_sd": 0.14,
+        "n_val_units": 54,
+        "n_test_units": 264,
+        "test_f1_scores": [
+          79.8556,
+          79.792,
+          79.9898
+        ],
+        "test_f1_mean": 79.8791,
+        "status": "OK",
+        "elapsed_s": 13.3
+      },
+      "biomassters": {
+        "status": "MISSING_DATA",
+        "ready": false,
+        "expected_dir": "N:\\Users\\yzh\\Disater\\earth-representation\\data\\raw\\biomassters",
+        "source": "https://www.drivendata.org/competitions/99/biomass-estimation/ (S1/S2 AGB RMSE)",
+        "role": "Secondary / Exploratory quantitative regression (Mg/ha)"
+      }
+    }
+  },
+  "s76_5k16_f": {
+    "name": "s76_5k16_f",
+    "adapter": "stage76",
+    "ckpt": "outputs\\pd_here_s60\\stage76\\s76_5k16_f\\ema_last.pt",
+    "sha256": "6226743eaa9363d968d14d7ee49a378fa2b8b132c8d37549d6beb0bf66a6dd28",
+    "seeds": [
+      73,
+      173,
+      273
+    ],
+    "epochs": 40,
+    "total_elapsed_s": 281.0,
+    "layer2": {
+      "retrieval": {
+        "s2_l8_top1": 21.33,
+        "s2_l8_gc_top1": 24.5,
+        "s2_l8_cos_gap": 0.0306,
+        "s2_venus_top1": 54.0,
+        "s2_venus_gc_top1": 62.0,
+        "elapsed_s": 4.1
+      },
+      "sar_thermal": {
+        "sar_c2c3_miou": 38.69,
+        "sar_c2c3_oa": 57.57,
+        "thermal_c2_k": 6.9,
+        "elapsed_s": 50.5
+      },
+      "total_elapsed_s": 58.5
+    },
+    "tasks": {
+      "sen12_landslides": {
+        "status": "OK",
+        "post_only": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            18.6028,
+            18.7876,
+            16.7168
+          ],
+          "val_mean": 18.0357,
+          "val_sd": 1.146,
+          "test_scores": [
+            17.8749,
+            18.0525,
+            16.2327
+          ],
+          "test_mean": 17.3867,
+          "test_sd": 1.0033,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            30.3286,
+            30.5839,
+            27.9313
+          ],
+          "test_f1_mean": 29.6146
+        },
+        "repeat_post": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            18.4419,
+            16.9682,
+            14.7416
+          ],
+          "val_mean": 16.7172,
+          "val_sd": 1.8629,
+          "test_scores": [
+            17.503,
+            16.1722,
+            14.3697
+          ],
+          "test_mean": 16.015,
+          "test_sd": 1.5726,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            29.7916,
+            27.8417,
+            25.1285
+          ],
+          "test_f1_mean": 27.5873
+        },
+        "real_bitemp": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            15.5739,
+            15.7325,
+            17.1242
+          ],
+          "val_mean": 16.1435,
+          "val_sd": 0.853,
+          "test_scores": [
+            14.7383,
+            15.0119,
+            15.17
+          ],
+          "test_mean": 14.9734,
+          "test_sd": 0.2184,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            25.6902,
+            26.1049,
+            26.3437
+          ],
+          "test_f1_mean": 26.0463
+        },
+        "val_delta_temp": -0.5737,
+        "test_delta_temp": -1.0416,
+        "elapsed_s": 101.7
+      },
+      "sen1floods11_s1": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          50.4146,
+          49.3469,
+          48.7173
+        ],
+        "val_mean": 49.4929,
+        "val_sd": 0.858,
+        "test_scores": [
+          51.6451,
+          48.814,
+          49.5101
+        ],
+        "test_mean": 49.9897,
+        "test_sd": 1.4752,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          68.1131,
+          65.6041,
+          66.2298
+        ],
+        "test_f1_mean": 66.649,
+        "status": "OK",
+        "elapsed_s": 14.5
+      },
+      "chesapeake_naip": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          59.0709,
+          59.1167,
+          59.1373
+        ],
+        "val_mean": 59.1083,
+        "val_sd": 0.034,
+        "test_scores": [
+          59.718,
+          59.5737,
+          59.7663
+        ],
+        "test_mean": 59.686,
+        "test_sd": 0.1002,
+        "n_val_units": 30,
+        "n_test_units": 119,
+        "status": "OK",
+        "elapsed_s": 54.3
+      },
+      "sen1floods11_s2": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          69.8061,
+          68.4637,
+          67.844
+        ],
+        "val_mean": 68.7046,
+        "val_sd": 1.003,
+        "test_scores": [
+          71.0178,
+          70.1034,
+          69.3429
+        ],
+        "test_mean": 70.1547,
+        "test_sd": 0.8386,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          83.0531,
+          82.4245,
+          81.8964
+        ],
+        "test_f1_mean": 82.458,
+        "status": "OK",
+        "elapsed_s": 7.0
+      },
+      "mados": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          61.5324,
+          59.9537,
+          61.693
+        ],
+        "val_mean": 61.0597,
+        "val_sd": 0.9612,
+        "test_scores": [
+          54.582,
+          50.5674,
+          59.546
+        ],
+        "test_mean": 54.8985,
+        "test_sd": 4.4977,
+        "n_val_units": 642,
+        "n_test_units": 728,
+        "status": "OK",
+        "elapsed_s": 32.9
+      },
+      "hls": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          70.1949,
+          71.3784,
+          71.6759
+        ],
+        "val_mean": 71.0831,
+        "val_sd": 0.7834,
+        "test_scores": [
+          66.0334,
+          65.9514,
+          65.7429
+        ],
+        "test_mean": 65.9092,
+        "test_sd": 0.1498,
+        "n_val_units": 54,
+        "n_test_units": 264,
+        "test_f1_scores": [
+          79.5423,
+          79.4828,
+          79.3312
+        ],
+        "test_f1_mean": 79.4521,
+        "status": "OK",
+        "elapsed_s": 10.1
+      },
+      "biomassters": {
+        "status": "MISSING_DATA",
+        "ready": false,
+        "expected_dir": "N:\\Users\\yzh\\Disater\\earth-representation\\data\\raw\\biomassters",
+        "source": "https://www.drivendata.org/competitions/99/biomass-estimation/ (S1/S2 AGB RMSE)",
+        "role": "Secondary / Exploratory quantitative regression (Mg/ha)"
+      }
+    }
+  },
+  "s76_p1_5k16_f": {
+    "name": "s76_p1_5k16_f",
+    "adapter": "auto",
+    "ckpt": "outputs\\pd_here_s60\\stage76_p1\\s76_p1_5k16_f\\ema_last.pt",
+    "sha256": "356ecf4d18dfd95fef3ccace3d63f24015833c6991e76857407acd4f576773f2",
+    "seeds": [
+      73,
+      173,
+      273
+    ],
+    "epochs": 40,
+    "total_elapsed_s": 278.9,
+    "layer2": {
+      "retrieval": {
+        "s2_l8_top1": 23.17,
+        "s2_l8_gc_top1": 29.33,
+        "s2_l8_cos_gap": 0.0231,
+        "s2_venus_top1": 59.83,
+        "s2_venus_gc_top1": 67.33,
+        "elapsed_s": 4.3
+      },
+      "sar_thermal": {
+        "sar_c2c3_miou": 35.54,
+        "sar_c2c3_oa": 56.35,
+        "thermal_c2_k": 6.93,
+        "elapsed_s": 42.8
+      },
+      "total_elapsed_s": 50.6
+    },
+    "tasks": {
+      "sen12_landslides": {
+        "status": "OK",
+        "post_only": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            19.2192,
+            18.781,
+            16.9647
+          ],
+          "val_mean": 18.3216,
+          "val_sd": 1.1954,
+          "test_scores": [
+            18.2821,
+            17.9035,
+            16.0163
+          ],
+          "test_mean": 17.4006,
+          "test_sd": 1.2137,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            30.9126,
+            30.3698,
+            27.6104
+          ],
+          "test_f1_mean": 29.6309,
+          "standardized": {
+            "metric": "fg_iou",
+            "seeds": [
+              73,
+              173,
+              273
+            ],
+            "val_scores": [
+              9.4901,
+              9.3608,
+              9.2552
+            ],
+            "val_mean": 9.3687,
+            "val_sd": 0.1176,
+            "test_scores": [
+              8.7833,
+              8.6038,
+              8.5816
+            ],
+            "test_mean": 8.6562,
+            "test_sd": 0.1106,
+            "n_val_units": 13,
+            "n_test_units": 13,
+            "test_f1_scores": [
+              16.1482,
+              15.8443,
+              15.8067
+            ],
+            "test_f1_mean": 15.9331
+          }
+        },
+        "repeat_post": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            19.0111,
+            17.7215,
+            18.4951
+          ],
+          "val_mean": 18.4092,
+          "val_sd": 0.6491,
+          "test_scores": [
+            17.9571,
+            16.5716,
+            17.954
+          ],
+          "test_mean": 17.4942,
+          "test_sd": 0.799,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            30.4468,
+            28.4316,
+            30.4424
+          ],
+          "test_f1_mean": 29.7736,
+          "standardized": {
+            "metric": "fg_iou",
+            "seeds": [
+              73,
+              173,
+              273
+            ],
+            "val_scores": [
+              9.7849,
+              9.7448,
+              9.7861
+            ],
+            "val_mean": 9.7719,
+            "val_sd": 0.0235,
+            "test_scores": [
+              9.1594,
+              9.1117,
+              9.1875
+            ],
+            "test_mean": 9.1529,
+            "test_sd": 0.0383,
+            "n_val_units": 13,
+            "n_test_units": 13,
+            "test_f1_scores": [
+              16.7817,
+              16.7017,
+              16.8288
+            ],
+            "test_f1_mean": 16.7707
+          }
+        },
+        "real_bitemp": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            16.9842,
+            16.9748,
+            21.2782
+          ],
+          "val_mean": 18.4124,
+          "val_sd": 2.4819,
+          "test_scores": [
+            15.6033,
+            15.5217,
+            18.5042
+          ],
+          "test_mean": 16.5431,
+          "test_sd": 1.6989,
+          "n_val_units": 13,
+          "n_test_units": 13,
+          "test_f1_scores": [
+            26.9945,
+            26.8724,
+            31.2297
+          ],
+          "test_f1_mean": 28.3655,
+          "standardized": {
+            "metric": "fg_iou",
+            "seeds": [
+              73,
+              173,
+              273
+            ],
+            "val_scores": [
+              16.984,
+              17.168,
+              14.8529
+            ],
+            "val_mean": 16.335,
+            "val_sd": 1.2868,
+            "test_scores": [
+              14.3598,
+              14.3353,
+              13.6563
+            ],
+            "test_mean": 14.1171,
+            "test_sd": 0.3993,
+            "n_val_units": 13,
+            "n_test_units": 13,
+            "test_f1_scores": [
+              25.1133,
+              25.076,
+              24.0308
+            ],
+            "test_f1_mean": 24.74
+          }
+        },
+        "val_delta_temp": 0.0032,
+        "test_delta_temp": -0.9511,
+        "elapsed_s": 98.2
+      },
+      "sen1floods11_s1": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          51.3649,
+          49.9489,
+          49.6814
+        ],
+        "val_mean": 50.3317,
+        "val_sd": 0.9047,
+        "test_scores": [
+          51.4284,
+          49.416,
+          49.3495
+        ],
+        "test_mean": 50.0646,
+        "test_sd": 1.1815,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          67.9244,
+          66.1456,
+          66.0859
+        ],
+        "test_f1_mean": 66.7186,
+        "standardized": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            49.5796,
+            49.4907,
+            49.5103
+          ],
+          "val_mean": 49.5269,
+          "val_sd": 0.0467,
+          "test_scores": [
+            50.3427,
+            50.0207,
+            50.0823
+          ],
+          "test_mean": 50.1486,
+          "test_sd": 0.1709,
+          "n_val_units": 10,
+          "n_test_units": 10,
+          "test_f1_scores": [
+            66.9706,
+            66.6851,
+            66.7398
+          ],
+          "test_f1_mean": 66.7985
+        },
+        "status": "OK",
+        "elapsed_s": 12.8
+      },
+      "chesapeake_naip": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          59.0749,
+          58.9106,
+          58.9134
+        ],
+        "val_mean": 58.9663,
+        "val_sd": 0.0941,
+        "test_scores": [
+          59.8145,
+          59.6278,
+          59.7914
+        ],
+        "test_mean": 59.7446,
+        "test_sd": 0.1018,
+        "n_val_units": 30,
+        "n_test_units": 119,
+        "standardized": {
+          "metric": "miou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            58.703,
+            58.7483,
+            58.7532
+          ],
+          "val_mean": 58.7348,
+          "val_sd": 0.0277,
+          "test_scores": [
+            59.521,
+            59.5655,
+            59.5132
+          ],
+          "test_mean": 59.5332,
+          "test_sd": 0.0282,
+          "n_val_units": 30,
+          "n_test_units": 119
+        },
+        "status": "OK",
+        "elapsed_s": 52.3
+      },
+      "sen1floods11_s2": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          69.1295,
+          67.7749,
+          67.2692
+        ],
+        "val_mean": 68.0579,
+        "val_sd": 0.9619,
+        "test_scores": [
+          71.074,
+          69.7612,
+          69.226
+        ],
+        "test_mean": 70.0204,
+        "test_sd": 0.9509,
+        "n_val_units": 10,
+        "n_test_units": 10,
+        "test_f1_scores": [
+          83.0915,
+          82.1874,
+          81.8148
+        ],
+        "test_f1_mean": 82.3646,
+        "standardized": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            63.4733,
+            62.4878,
+            64.0012
+          ],
+          "val_mean": 63.3208,
+          "val_sd": 0.7681,
+          "test_scores": [
+            65.1063,
+            65.0076,
+            66.4281
+          ],
+          "test_mean": 65.514,
+          "test_sd": 0.7932,
+          "n_val_units": 10,
+          "n_test_units": 10,
+          "test_f1_scores": [
+            78.8659,
+            78.7935,
+            79.828
+          ],
+          "test_f1_mean": 79.1625
+        },
+        "status": "OK",
+        "elapsed_s": 7.5
+      },
+      "mados": {
+        "metric": "miou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          57.8955,
+          59.2347,
+          58.4286
+        ],
+        "val_mean": 58.5196,
+        "val_sd": 0.6742,
+        "test_scores": [
+          60.2861,
+          54.0005,
+          59.4105
+        ],
+        "test_mean": 57.899,
+        "test_sd": 3.4045,
+        "n_val_units": 642,
+        "n_test_units": 728,
+        "standardized": {
+          "metric": "miou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            54.6893,
+            56.1698,
+            56.062
+          ],
+          "val_mean": 55.6404,
+          "val_sd": 0.8254,
+          "test_scores": [
+            57.9844,
+            55.832,
+            56.0179
+          ],
+          "test_mean": 56.6114,
+          "test_sd": 1.1927,
+          "n_val_units": 642,
+          "n_test_units": 728
+        },
+        "status": "OK",
+        "elapsed_s": 45.2
+      },
+      "hls": {
+        "metric": "fg_iou",
+        "seeds": [
+          73,
+          173,
+          273
+        ],
+        "val_scores": [
+          69.1165,
+          69.9385,
+          69.3738
+        ],
+        "val_mean": 69.4763,
+        "val_sd": 0.4205,
+        "test_scores": [
+          66.0394,
+          65.8745,
+          65.7792
+        ],
+        "test_mean": 65.8977,
+        "test_sd": 0.1316,
+        "n_val_units": 54,
+        "n_test_units": 264,
+        "test_f1_scores": [
+          79.5466,
+          79.4269,
+          79.3576
+        ],
+        "test_f1_mean": 79.4437,
+        "standardized": {
+          "metric": "fg_iou",
+          "seeds": [
+            73,
+            173,
+            273
+          ],
+          "val_scores": [
+            67.7445,
+            67.8364,
+            68.2
+          ],
+          "val_mean": 67.927,
+          "val_sd": 0.2409,
+          "test_scores": [
+            65.7989,
+            65.791,
+            65.9118
+          ],
+          "test_mean": 65.8339,
+          "test_sd": 0.0676,
+          "n_val_units": 54,
+          "n_test_units": 264,
+          "test_f1_scores": [
+            79.3719,
+            79.3662,
+            79.454
+          ],
+          "test_f1_mean": 79.3974
+        },
+        "status": "OK",
+        "elapsed_s": 11.5
+      },
+      "biomassters": {
+        "status": "MISSING_DATA",
+        "ready": false,
+        "expected_dir": "N:\\Users\\yzh\\Disater\\earth-representation\\data\\raw\\biomassters",
+        "source": "https://www.drivendata.org/competitions/99/biomass-estimation/ (S1/S2 AGB RMSE)",
+        "role": "Secondary / Exploratory quantitative regression (Mg/ha)"
+      }
+    }
+  }
+}

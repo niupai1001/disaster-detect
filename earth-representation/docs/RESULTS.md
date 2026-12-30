@@ -1,5 +1,9 @@
 # PD-HERE 实验结果
 
+> **最新实验结果（Stage 78 与 Stage 76 P1A）**：Stage 78 5K/16 轮完整评测卡（原始与标准化）、配对集群 Bootstrap 检验、H1 物理单位跨观测审计、独立交叉审查及 Stage 76 P1A（`huber_unc`）最新对照结果见 [`PD_HERE_Stage78_Bilinear_Entry/DESIGN_AND_RESULTS.md`](PD_HERE_Stage78_Bilinear_Entry/DESIGN_AND_RESULTS.md) 与归档目录 [`../outputs/reports/pd_here_stage78/`](../outputs/reports/pd_here_stage78/)。下方保留历史阶段结果。
+
+---
+
 ## QA40 子集的两个后续对照
 
 沿用每波段原生 QA 至少 40%、3,500 TRAIN／408 VAL、seed17、A25%，从头训练 80 轮、8,800 次更新。第一对固定四级全图结构，比较随机可训练与预训练冻结空间块。第二对固定单尺度保留轴设计，比较 8×8 与 16×16 入口及相应宽度。表中的最佳与末轮取各训练历史，分钟数累计每轮训练加验证。

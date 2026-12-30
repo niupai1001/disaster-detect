@@ -1,5 +1,15 @@
 # 跨卫星地表表征
 
+## 最新进展：Stage 78（内容双线性联合观测入口）与 5K/16 轮结果
+
+当前最新已实现的单源地表编码器版本为 **Stage 78**（`scripts/pd_here/`，`joint_observation_v2` / `Bilinear`，单平面物理数值表达 + 物理描述 v2 + 同支持拆分采样测度 + 原分辨率整景 CNN + 16×16 内容双线性外积 + 跨带自注意力 + Swin-Base 四级金字塔，部署编码器 87.3M 参数，源端关闭时间信息）。已完成 Gate 0 验收、5K 子集 16 轮等量对照（`s78_ep00` / `s78_5k16_u` / `s78_5k16_f`）、全量非盲评测卡（原始+标准化）、H1 物理单位跨观测审计及独立交叉审查，当前根据审查结论暂缓进入 80 轮。
+
+- **完整做法、实现细节与最新实验结果**：[Stage 78 设计与结果报告](docs/PD_HERE_Stage78_Bilinear_Entry/DESIGN_AND_RESULTS.md)
+- **核心代码入口**：[`scripts/pd_here/`](scripts/pd_here/) · [`scripts/train_pd_here.py`](scripts/train_pd_here.py) · [`scripts/verify_pd_here.py`](scripts/verify_pd_here.py) · [`scripts/eval_pd_here_h1.py`](scripts/eval_pd_here_h1.py) · [`scripts/eval_eo_scorecard.py`](scripts/eval_eo_scorecard.py)
+- **实验结果、独立审查与权重 SHA256 归档**：[`outputs/reports/pd_here_stage78/`](outputs/reports/pd_here_stage78/)
+
+---
+
 真实地表的光谱响应随波长变化，卫星按各自的波段响应和空间足迹采样。项目希望用一个共享 Encoder，根据观测值和源仪器物理条件反推出部分地表共同特征与观测特有信息。路线是先以 A 空间遮盖和 B1 整波段遮盖学习同源空间、波段关系，再用跨卫星配对学习共同表达，并用目标仪器条件检验跨星预测。当前登记模型处于光学 A 阶段。正式基线以 `versions.json` 的 `current_baseline` 为准：逐波段描述器生成 8×8 Patch 投影，两轮跨波段与冻结 DINOv2 空间交互，Decoder 保留波段轴，像元头六组相加。[设计与代码入口](docs/DESIGN.md) · [版本登记](configs/pd_here_s60/versions.json)
 
 当前 QA40 全量为 **30,000 TRAIN／811 VAL**，嵌套子集为 **3,500 TRAIN／408 VAL**。每个输入波段在原生网格的 QA 有效比例至少为 40%。子集默认从头训练 80 轮、seed17、A25%。[成员、遮盖与评价口径](docs/DATA.md)

@@ -1,0 +1,172 @@
+{
+  "code": "53665707b01c3795165bbc6e9ad4c6d813b04ff6faa49fa2426383e6fedb7732",
+  "split_sha": "7d4fed1e23fbfdfc516ec0d0859d62d6340d7aabd481fb05eb1989b0754e4f13",
+  "gpu": 0,
+  "ruff_errors": 0,
+  "spec": {
+    "entry_mode": "stage76_legacy",
+    "physics_ver": "v1",
+    "source_time_mode": "none",
+    "target_scale_mode": "legacy_v1",
+    "arm": "f",
+    "self_distill": true,
+    "optim": [
+      3e-05,
+      0.0002
+    ],
+    "seed": 73,
+    "budget": 4000,
+    "execution": "dense",
+    "cross_loss_mode": "huber_unc"
+  },
+  "products": {
+    "ema_ep00.pt": 0,
+    "s78_5k16_f/ema_last.pt": 4000,
+    "ep00": 0.0,
+    "S1": 0.0,
+    "NAIP": 0.0
+  },
+  "audit": {
+    "two_sites_both_modes": 0.0,
+    "panel_B_40": 0.0,
+    "groups": [
+      "B/S2_MSI/L9_TIRS2/short",
+      "B/L9_TIRS2/S2_MSI/short",
+      "B/S2_MSI/L8_TIRS/short",
+      "B/L8_TIRS/S2_MSI/short"
+    ]
+  },
+  "parity": {
+    "groups": [
+      329,
+      26,
+      81
+    ],
+    "levels": 0.0,
+    "deep_map": 0.0,
+    "full_grad": 0.0,
+    "clipped_grad": 0.0,
+    "step": 0.0,
+    "losses": {
+      "fine": 0.0,
+      "deep": 0.0,
+      "self_f": 0.0,
+      "cross_x": 0.0,
+      "cross_f": 0.0
+    },
+    "encoder": 0.0,
+    "teacher": 0.0,
+    "head": 0.0,
+    "readout": 0.0,
+    "fixed_probe": 0.0
+  },
+  "graph": {
+    "1": {
+      "fine": 0.0,
+      "deep": 0.0
+    },
+    "control_f_1": 0.0,
+    "2": {
+      "fine": 0.0,
+      "deep": 0.0,
+      "self_f": 0.0
+    },
+    "control_f_2": 0.0,
+    "6": {
+      "fine": 0.0,
+      "deep": 0.0,
+      "self_f": 0.0,
+      "cross_x": 0.0,
+      "cross_f": 0.0002970695495605469
+    },
+    "11": {
+      "fine": 0.0,
+      "deep": 0.0,
+      "self_f": 0.0,
+      "cross_x": 0.0,
+      "cross_f": 5.5730342864990234e-06
+    },
+    "control_u_11": 0.0
+  },
+  "replay": {
+    "workers_1_4": 0.0,
+    "resume_loss": 0.0,
+    "resume_state": 0.0
+  },
+  "speed": {
+    "ms_step": 164.09667500000182,
+    "s_epoch": 41.024168750000456,
+    "alloc_GiB": 4.951202869415283,
+    "reserved_GiB": 8.017578125,
+    "WS_GiB": 4.1134033203125,
+    "private_GiB": 14.112007141113281,
+    "warmup": 10,
+    "steps": 20,
+    "workers": 4,
+    "gpu": "NVIDIA GeForce RTX 5090"
+  },
+  "late": {
+    "method": "single backward, pre-clip, train mode, no update",
+    "checkpoint": "N:\\Users\\yzh\\Disater\\earth-representation\\outputs\\pd_here_s60\\stage76\\s76_5k16_f\\resume.pt",
+    "start": 3750,
+    "mask_seed_start": 226000,
+    "seed": 73,
+    "first": {
+      "legacy": 45.43434143066406,
+      "student_t": 45.43434143066406,
+      "huber_unc": 3.0950450897216797
+    },
+    "mean_12": {
+      "legacy": 24.634387930234272,
+      "student_t": 24.634387930234272,
+      "huber_unc": 5.399070103963216
+    },
+    "per_batch": {
+      "legacy": [
+        45.43434143066406,
+        23.715251922607422,
+        9.542217254638672,
+        23.43869400024414,
+        5.806386470794678,
+        69.22343444824219,
+        30.937274932861328,
+        20.021759033203125,
+        12.45965576171875,
+        7.429314613342285,
+        36.8099479675293,
+        10.794377326965332
+      ],
+      "student_t": [
+        45.43434143066406,
+        23.715251922607422,
+        9.542217254638672,
+        23.43869400024414,
+        5.806386470794678,
+        69.22343444824219,
+        30.937274932861328,
+        20.021759033203125,
+        12.45965576171875,
+        7.429314613342285,
+        36.8099479675293,
+        10.794377326965332
+      ],
+      "huber_unc": [
+        3.0950450897216797,
+        6.056669235229492,
+        4.517852306365967,
+        6.923264980316162,
+        2.086642265319824,
+        12.293378829956055,
+        2.9901106357574463,
+        6.868912220001221,
+        4.02058744430542,
+        4.643290996551514,
+        3.7343733310699463,
+        7.558713912963867
+      ]
+    },
+    "scale_grad_max": 0.0,
+    "legacy_student_max_abs": 0.0
+  },
+  "passed": true
+}
