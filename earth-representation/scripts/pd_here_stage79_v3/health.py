@@ -181,11 +181,11 @@ def linear_contrast(rows):
 
     from .evaluation import RIDGE_ALPHAS
 
-    def cv(alpha):
+    def cv(alpha, data=rows):
         errs = []
         for k in range(4):
-            val = rows[k:16:4]
-            tr = [r for j, r in enumerate(rows[:16]) if j % 4 != k]
+            val = data[k:16:4]
+            tr = [r for j, r in enumerate(data[:16]) if j % 4 != k]
             errs.extend(
                 float((a - y).square().mean())
                 for a, (_, y) in zip(predict(tr, val, alpha), val)
@@ -194,7 +194,15 @@ def linear_contrast(rows):
 
     best = min(RIDGE_ALPHAS, key=cv)
 
-    def extra(alpha, j):
+    centered = [
+        (f.double() - f.double().mean(0), y.double() - y.double().mean(0))
+        for f, y in rows
+    ]
+    within_best = min(RIDGE_ALPHAS, key=lambda a: cv(a, centered))
+
+    def extra(alpha, j, within_alpha):
+        local = predict(centered[:16], centered[16:], within_alpha)
+        pooled_errors = []
         residual = []
         total = []
         raw = []
@@ -204,13 +212,22 @@ def linear_contrast(rows):
             p = pred[:, j]
             raw.append((y - p).square().sum())
             labels.append(y)
-            residual.append(float(((y - y.mean()) - (p - p.mean())).square().sum()))
+            pooled_errors.append(
+                float(((y - y.mean()) - (p - p.mean())).square().sum())
+            )
+            residual.append(
+                float((y - y.mean() - local[len(residual)][:, j]).square().sum())
+            )
             total.append(float((y - y.mean()).square().sum()))
         per = [1 - e / a if a > 1e-12 else None for e, a in zip(residual, total)]
         valid = [v for v in per if v is not None]
         y = torch.cat(labels)
         return dict(
             alpha=alpha,
+            within_alpha=within_alpha,
+            pooled_within=1 - sum(pooled_errors) / sum(total)
+            if sum(total) > 1e-12
+            else None,
             pooled=float(1 - sum(raw) / (y - y.mean()).square().sum()),
             within=1 - sum(residual) / sum(total) if sum(total) > 1e-12 else None,
             sites=per,
@@ -222,8 +239,8 @@ def linear_contrast(rows):
         key: {
             "r2": float(s),
             "lower95": float(lo),
-            "fixed": extra(0.001, j),
-            "cv": extra(best, j),
+            "fixed": extra(0.001, j, 0.001),
+            "cv": extra(best, j, within_best),
         }
         for j, (key, s, lo) in enumerate(zip(("nir_red", "nir_swir2"), r2, lower))
     }
@@ -357,7 +374,7 @@ def audit(enc, b, d, stats, name):
             out = run(other)
             result["dates"][str(delta)] = dict(
                 max=max(float((x - y).abs().max()) for x, y in zip(base, out)),
-                condition=float((fields(one.raw)[2] - fields(other.raw)[2]).norm()),
+                condition=float((fields(one.raw)[3] - fields(other.raw)[3]).norm()),
             )
         result["grid"] = {
             str(p): compare(base, run(build(replace(v, pitch=p))))

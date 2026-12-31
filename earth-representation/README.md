@@ -1,16 +1,18 @@
 # 跨卫星地表表征
 
+Joint v7 以 v6（31c5757）为直接前版，统一补丁仍相对 4dd1060。v5、v6 导出均拒绝加载。仅使用训练面板选择初始化，32/96 的 S2 余弦未触发 16/112 备选。两模式真实零步健康检查均未通过，禁止启动预热。详见 RESULTS.md。
+
 ## Stage 79 联合物理观测描述与动态卷积入口
 
-本次源码基于 stage79-joint 的 `4dd1060a47dc13e727e9a4fe9befdc0275368959`。沿用三条脚本路径，输出改到 `outputs/pd_here_s60/stage79_joint_v6`。旧版 V3 的断点、统计表、评分和准入状态不参与此次重构。方法和假设见 [DESIGN](docs/DESIGN.md)，元数据、单位和匹配规则见 [DATA](docs/DATA.md)。
+本次源码基于 stage79-joint 的 `4dd1060a47dc13e727e9a4fe9befdc0275368959`。沿用三条脚本路径，输出改到 `outputs/pd_here_s60/stage79_joint_v7`。旧版 V3 的断点、统计表、评分和准入状态不参与此次重构。方法和假设见 [DESIGN](docs/DESIGN.md)，元数据、单位和匹配规则见 [DATA](docs/DATA.md)。
 
 ### 应用与核对
 
 在仓库根目录对基线提交使用补丁。若已取得修改后的整套源码，无需再次打补丁。以下其余命令均在 `earth-representation` 下执行。补丁不会修改历史数据或实验记录。
 
 ```bash
-git apply --check Stage79_Joint_v6.patch
-git apply Stage79_Joint_v6.patch
+git apply --check Stage79_Joint_v7.patch
+git apply Stage79_Joint_v7.patch
 cd earth-representation
 python -m pytest -q tests/test_stage79_joint.py
 python scripts/gate79_v3.py environment
@@ -36,17 +38,17 @@ python scripts/gate79_v3.py check --desc-mode id --seed 73
 
 ```bash
 python scripts/train_stage79_v3.py --name s79joint_pu --desc-mode phys --pair-mode u --seed 73 --stop-at 1250
-python scripts/train_stage79_v3.py --name s79joint_pj --desc-mode phys --pair-mode j_cj --seed 73 --init-prefix outputs/pd_here_s60/stage79_joint_v6/s79joint_pu/step_1250.pt
+python scripts/train_stage79_v3.py --name s79joint_pj --desc-mode phys --pair-mode j_cj --seed 73 --init-prefix outputs/pd_here_s60/stage79_joint_v7/s79joint_pu/step_1250.pt
 python scripts/train_stage79_v3.py --name s79joint_pu --desc-mode phys --pair-mode u --seed 73 --resume
 python scripts/train_stage79_v3.py --name s79joint_iu --desc-mode id --pair-mode u --seed 73 --stop-at 1250
-python scripts/train_stage79_v3.py --name s79joint_ij --desc-mode id --pair-mode j_cj --seed 73 --init-prefix outputs/pd_here_s60/stage79_joint_v6/s79joint_iu/step_1250.pt
+python scripts/train_stage79_v3.py --name s79joint_ij --desc-mode id --pair-mode j_cj --seed 73 --init-prefix outputs/pd_here_s60/stage79_joint_v7/s79joint_iu/step_1250.pt
 python scripts/train_stage79_v3.py --name s79joint_iu --desc-mode id --pair-mode u --seed 73 --resume
 ```
 
 `j_nocj` 只关闭跨观测潜在预测。`--exclude-same-sat-landsat` 剔除同日同星 OLI 与 TIRS 配对，两种描述都支持。4,000 步用于观察收敛和组内差异，不能单凭这一点否决新入口。正式结果按相同源曝光量、初始化和评测协议比较。
 
 ```bash
-python scripts/eval_stage79_v3.py scorecard --ckpt outputs/pd_here_s60/stage79_joint_v6/s79joint_pj/ema_last.pt --adapter stage79_v3 --name s79joint_pj --seeds 73,173,273
+python scripts/eval_stage79_v3.py scorecard --ckpt outputs/pd_here_s60/stage79_joint_v7/s79joint_pj/ema_last.pt --adapter stage79_v3 --name s79joint_pj --seeds 73,173,273
 python scripts/eval_stage79_v3.py probe s79joint_pj
 python scripts/eval_stage79_v3.py h1 s79joint_pj
 python scripts/eval_stage79_v3.py temporal_delta s79joint_pj

@@ -22,14 +22,17 @@ def contract():
         kxy=KXY.tolist(),
         ot=OT.tolist(),
         width=33,
-        version=6,
+        pol_dims=15,
+        pol_init="pi/4",
+        entry_init=dict(k_dc=K_DC, dc_ac_ratio="1/sqrt(15)"),
+        version=7,
         scale="pi/8",
         gain=[1, 0.25, 0.25],
         units=REFERENCES,
     )
 
 
-from .model import Encoder
+from .model import Encoder, K_DC
 
 
 def export_encoder(enc, path, stats, step=0):
@@ -38,7 +41,7 @@ def export_encoder(enc, path, stats, step=0):
     torch.save(
         {
             "format": "pd_here_stage79_joint",
-            "version": 6,
+            "version": 7,
             "contract": contract(),
             "input_mode": getattr(enc, "input_mode", "dual"),
             "backbone": getattr(enc, "backbone", "swin_base"),
@@ -57,7 +60,7 @@ def load_encoder(path, device="cuda", *, for_inference=False):
     ck = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     if (
         ck.get("format") != "pd_here_stage79_joint"
-        or ck.get("version") != 6
+        or ck.get("version") != 7
         or ck.get("contract") != contract()
         or ck.get("stats") != REFERENCES
     ):

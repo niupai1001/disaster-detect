@@ -343,7 +343,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 6 and meta["step"] == 0
+    assert meta["version"] == 7 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -412,7 +412,7 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
-        "version": 6,
+        "version": 7,
         "passed": True,
         "seed": 73,
         "export_sha": sha(file),
@@ -681,7 +681,7 @@ def test_split_sentinel(tmp_path, monkeypatch):
         ds.load_sen1floods11_s1(splits=("train", "val"))
 
 
-def test_v6_raw_partition_loader_sentinel(tmp_path, monkeypatch):
+def test_v7_raw_partition_loader_sentinel(tmp_path, monkeypatch):
     from pd_here_stage79_v3 import partitions as pp
     from eo_scorecard import datasets
     import tifffile
@@ -795,8 +795,93 @@ def test_exclusion_and_h1_rows(monkeypatch):
     assert {r["dt_days"] for r in report["records"]} == {0, 1}
 
 
-def test_v5_cannot_load(tmp_path):
+@pytest.mark.parametrize("legacy", [5, 6])
+def test_legacy_cannot_load(tmp_path, legacy):
     ck = tmp_path / "old.pt"
-    torch.save(dict(format="pd_here_stage79_joint", version=5, stats=REFERENCES), ck)
+    torch.save(
+        dict(
+            format="pd_here_stage79_joint",
+            version=legacy,
+            contract=ev.contract(),
+            stats=REFERENCES,
+        ),
+        ck,
+    )
     with pytest.raises(ValueError):
         ev.load_encoder(ck, "cpu", for_inference=True)
+
+
+def test_auxiliary_stokes(tmp_path):
+    base = radar()[0]
+    bands = tuple(
+        replace(base, tx_pol=a, rx_pol=b) for a, b in ("VV", "VH", "HV", "HH", "RL")
+    )
+    v = view(bands)
+    raw = pack(v).raw
+    state, pol, _, aux = ph.fields(raw)
+    assert pol.size(-1) == 15 and aux.size(-1) == ph.AUX
+    assert torch.equal(raw[0], raw[0][:, :1].expand_as(raw[0]))
+    assert torch.equal(pol[0, :4, 6], torch.tensor([1.0, -1.0, -1.0, 1.0]))
+    assert pol[0, 1, 0] != pol[0, 2, 0] and pol[0, 4, 2] == 1
+    e = Entry("phys")
+    w = e.kernels(e.operator(raw)).flatten(2)
+    assert torch.nn.functional.cosine_similarity(w[:, 0], w[:, 1]).abs() < 0.5
+    save(tmp_path / "census.json", {"vocab": [["X", 0]], "identity_map": {}})
+    for b in (view(), view(thermal()), view((replace(base, rx_pol="insensitive"),)), v):
+        identity = b is v
+        data = ph.physical([b], [dict(payload="X")], "cpu", identity=identity)
+        assert not ph.fields(data)[1].any()
+        if identity:
+            assert not data[1][..., 42:48].any()
+        op = ph.Operator("id" if identity else "phys")
+        before = op(data)
+        with torch.no_grad():
+            op.pol_phase.weight.zero_()
+        assert torch.equal(op(data), before)
+
+
+def test_free_generator_subspaces():
+    from pd_here_stage79_v3.model import K_DC
+
+    e = Entry("phys")
+    g = e.generate.weight.view(128, 33, 128)
+    dc, ac = g[:K_DC, :16], g[K_DC:, :16]
+    assert torch.equal(dc, dc[:, :1].expand_as(dc))
+    assert ac.sum(1).abs().max() < 1e-7
+    assert (
+        abs(
+            float(
+                dc.detach().norm(dim=(1, 2)).mean()
+                / ac.detach().norm(dim=(1, 2)).mean()
+            )
+            - 15**-0.5
+        )
+        < 1e-6
+    )
+    pixel, missing, bias = [x.square().mean().sqrt() for x in g.split([16, 16, 1], 1)]
+    torch.testing.assert_close(
+        torch.stack([missing, bias]) / pixel, torch.tensor([0.25, 0.25])
+    )
+    w = e.kernels(torch.randn(5, 128))
+    assert w.mean(-2).abs().max() < 1e-6 and w[:, K_DC:, :16].sum(-1).abs().max() < 2e-6
+    (w * torch.randn_like(w)).sum().backward()
+    grad = e.generate.weight.grad.view_as(g)
+    assert grad.norm(dim=-1).gt(0).all()
+    assert grad[K_DC:, :16].sum(1).norm(dim=-1).gt(0).all()
+    b = pack(view(thermal()))
+    b.x.fill_(305.0)
+    a = e(b)[0]
+    b.x.fill_(315.0)
+    assert (a - e(b)[0]).square().mean() > 1e-8
+
+
+def test_centered_oracle_and_cv_isolation():
+    rows = []
+    for i in range(32):
+        u = torch.randn(64, 1)
+        rows.append((u + i * 10, (u - i * 10).repeat(1, 2)))
+    before = linear_contrast(rows)["nir_red"]
+    assert before["fixed"]["within"] > 0.9 and before["fixed"]["pooled_within"] < 0
+    rows[16:] = [(f, -y * 3) for f, y in rows[16:]]
+    after = linear_contrast(rows)["nir_red"]
+    assert before["cv"]["within_alpha"] == after["cv"]["within_alpha"]

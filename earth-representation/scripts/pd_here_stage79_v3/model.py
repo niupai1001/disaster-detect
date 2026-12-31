@@ -38,6 +38,35 @@ def pool(v, s, ok):
     return (logits.softmax(-2) * ok[..., None] * v.float()).sum(-2)
 
 
+K_DC = 32
+
+
+def _complement(n):
+    # Columns span the orthogonal complement of the constant vector.
+    return torch.linalg.qr(torch.ones(n, 1, dtype=torch.float64), mode="complete").Q[
+        :, 1:
+    ]
+
+
+def _pixel_init(k):
+    # Orthonormal coefficient rows projected onto two centred output spaces.
+    # Equal row energy per spatial degree of freedom, with no forward constraint.
+    def group(rows, basis):
+        n = basis.size(1)
+        a = torch.empty(rows - 1, n * 128, dtype=torch.float64)
+        nn.init.orthogonal_(a)
+        coeff = (_complement(rows) @ a).reshape(rows, n, 128)
+        return (basis @ coeff) * (rows * n / (rows - 1)) ** 0.5
+
+    pixels = torch.cat(
+        [
+            group(k, torch.full((16, 1), 0.25, dtype=torch.float64)),
+            group(128 - k, _complement(16)),
+        ]
+    )
+    return (pixels * (128**0.5 / pixels.norm())).float()
+
+
 class Entry(nn.Module):
     """Joint descriptor -> full signed 4x4 kernels, shared over spatial locations."""
 
@@ -46,11 +75,11 @@ class Entry(nn.Module):
         self.operator = Operator(mode)
         self.generate = nn.Linear(128, 128 * 33, bias=False)
         with torch.no_grad():
-            groups = [
+            groups = [_pixel_init(K_DC)] + [
                 nn.init.orthogonal_(torch.empty(128 * n, 128), gain=g).reshape(
                     128, n, 128
                 )
-                for n, g in ((16, 1.0), (16, 0.25), (1, 0.0625))
+                for n, g in ((16, 0.25), (1, 0.0625))
             ]
             self.generate.weight.copy_(torch.cat(groups, 1).flatten(0, 1))
         self.proj = nn.Linear(128, 128, bias=False)
@@ -171,8 +200,8 @@ class Response(nn.Module):
         u = op.coordinates(b.raw)[i]
         z = op.coordinates(t.raw)
         relation = complex_product(z, u, True)
-        ca = fields(b.raw)[2][i]
-        cb = fields(t.raw)[2].expand_as(ca)
+        ca = fields(b.raw)[3][i]
+        cb = fields(t.raw)[3].expand_as(ca)
         v, l = self.pair(
             torch.cat(
                 (a, dst.expand_as(a), relation, ca, cb, relative(b.raw, t.raw, t.idx)),

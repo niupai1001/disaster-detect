@@ -313,7 +313,7 @@ def check(mode="phys", seed=73):
     folder.mkdir(exist_ok=True, parents=True)
     path = folder / "preflight.json"
     report = {
-        "version": 6,
+        "version": 7,
         "updates": 0,
         "seed": seed,
         "descriptor": mode,
@@ -322,7 +322,7 @@ def check(mode="phys", seed=73):
     save(path, report)
     torch.use_deterministic_algorithms(True)
     c = read(DEST / "census.json")
-    assert c["version"] == 6 and c["index"] == sha(DEST / "index.json")
+    assert c["version"] == 7 and c["index"] == sha(DEST / "index.json")
     assert c["lock"] == lock() and c["geometry"] == sha(
         Path(__file__).with_name("geometry.py")
     )
@@ -375,6 +375,13 @@ def check(mode="phys", seed=73):
         b = panel(d, stats, bad, name)
         z = diagnose(net.teacher, b, True)
         health[name] = dict(**z, ids=b.ids, ok=criteria(name, z))
+        if name == "S1_SAR":
+            with torch.no_grad():
+                ent = net.teacher.entry
+                w = ent.kernels(ent.operator(b.raw)).flatten(2)
+                report["vv_vh_cos"] = torch.nn.functional.cosine_similarity(
+                    w[:, 0], w[:, 1]
+                ).tolist()
         if name != "S1_SAR":
             amp[name] = sensitivity(
                 net.teacher, b, *((0.05, 0.30) if name == "S2_MSI" else (290.0, 310.0))

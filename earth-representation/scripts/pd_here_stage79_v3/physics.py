@@ -48,7 +48,7 @@ KXY = (2 * np.pi / np.geomspace(1.0, 65536.0, N)[(19 * _j) % N])[:, None] * np.s
 OT = 2 * np.pi / np.geomspace(4.0, 365.2425 * 64, N)[(37 * _j) % N]
 OT[::8] = 2 * np.pi / 365.2425
 EPOCH = date(2000, 1, 1)
-CONTEXT = 6 + 6 + 15 + 12 + len(PRODUCTS) + 8 + 2
+CONTEXT = 6 + 6 + 15 + 21 + len(PRODUCTS) + 8 + 2
 # Context fields: spectral support, spatial availability, geometry, Stokes,
 # product, excitation/detection, provenance for joint and PSF samples.
 GEOM = slice(12, 27)
@@ -250,11 +250,16 @@ def feature(b, pitch, native, meta, time, joint=None, identity=False):
             (math.sin(a), math.cos(a) if v is not None else 0.0, v is not None)
         )
     ex, det = meta.get("excitation"), meta.get("detector")
+    tx, rx = stokes(b.tx_pol), stokes(b.rx_pol)
+    pol = (0.0,) * 15
+    if not identity and any(tx[:3]) and any(rx[:3]):
+        pol = (*tx[:3], *rx[:3], *np.outer(tx[:3], rx[:3]).ravel())
     ctx = (
         *info,
         *flags,
         *geometry,
-        *((0.0,) * 12 if identity else (*stokes(b.tx_pol), *stokes(b.rx_pol))),
+        *pol,
+        *((0.0,) * 6 if identity else (*tx[3:], *rx[3:])),
         *(b.quantity == k for k in PRODUCTS),
         *(ex == k for k in ("active", "thermal", "solar", None)),
         *(det == k for k in ("power", "intensity", "complex", None)),
@@ -376,26 +381,28 @@ def complex_product(z, w, conjugate=False):
 
 
 SUPPORT = 5
-STATE = CONTEXT - 15 - 1 + SUPPORT
+STATE = CONTEXT - 30 - 1 + SUPPORT
 CALENDAR = 4
-AUX = CALENDAR + 15 + STATE
+AUX = CALENDAR + 30 + STATE
 REL = 2 * (2 + 6) + len(ANGLES) * 3
 PAIR = 6 * N + 2 * AUX + REL
 
 
 def fields(raw):
     _, m, t, _ = raw
+    pol = m[..., 27:42]
     geom = m[..., GEOM]
     date = torch.stack([torch.asinh(t[:, 0] / 365.2425), t[:, 1], t[:, 6], t[:, 7]], -1)
     support = t[:, [3, 4, 5, 8, 9]][:, None].expand(-1, m.size(1), -1)
-    state = torch.cat([m[..., :1], m[..., 2:12], m[..., 27:CONTEXT], support], -1)
+    state = torch.cat([m[..., :1], m[..., 2:12], m[..., 42:CONTEXT], support], -1)
     scales = torch.cat(
         [m[..., -6:], m[..., 1:2], t[:, None, 2:3].expand(-1, m.size(1), -1)], -1
     )
     return (
         state,
+        pol,
         scales,
-        torch.cat([state, geom, date[:, None].expand(-1, m.size(1), -1)], -1),
+        torch.cat([state, pol, geom, date[:, None].expand(-1, m.size(1), -1)], -1),
     )
 
 
@@ -419,6 +426,8 @@ class Operator(nn.Module):
         elif mode != "phys":
             raise ValueError(mode)
         self.phase = nn.Linear(STATE + 1, N, bias=False)
+        self.pol_phase = nn.Linear(15, N, bias=False)
+        nn.init.normal_(self.pol_phase.weight, std=math.pi / 4)
         self.scale = nn.Linear(8, N, bias=False)
         self.mix = nn.Linear(2 * N, 2 * N, bias=False)
         nn.init.orthogonal_(self.mix.weight)
@@ -431,9 +440,10 @@ class Operator(nn.Module):
                 z, table[torch.where(idx > 0, idx - 1, len(self.ids.weight) - idx - 1)]
             )
         energy = z.square().sum(-1, True)
-        state, scale, _ = fields(raw)
+        state, pol, scale, _ = fields(raw)
         phi = (
             self.phase(torch.cat([state, energy / N], -1))
+            + self.pol_phase(pol)
             + math.pi / 8 * self.scale(scale).tanh()
         )
         return complex_product(

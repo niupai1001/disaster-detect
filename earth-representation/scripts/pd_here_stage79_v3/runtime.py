@@ -42,7 +42,7 @@ def signature():
     return {
         "lock": lock(),
         "availability": sha(DEST / "availability.json"),
-        "format": 6,
+        "format": 7,
         "index": sha(DEST / "index.json"),
         "contract": contract(),
         "fixed_panels": {p: panel_hash(p) for p in ("S2_MSI", "S1_SAR", "L8_TIRS")},
@@ -316,7 +316,7 @@ def require_gate(mode, seed):
         raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
     gate = read(result)
     if not (
-        gate.get("version") == 6
+        gate.get("version") == 7
         and gate.get("passed") is True
         and gate.get("updates") == 0
         and gate["descriptor"] == mode
