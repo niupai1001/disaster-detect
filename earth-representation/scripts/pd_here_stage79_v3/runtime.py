@@ -8,12 +8,33 @@ import torch
 from .batch import allrows, bundle, frozen, prefetch_batches
 from .census import lock
 from .data import DEST, Inputs, read, save, sha
-from .evaluation import export_encoder
-from .geometry import stratum
+from .evaluation import export_encoder, contract
+from .geometry import stratum, lineage
 from .health import diagnose
 from .model import GraphAccel, Model
 
 BS = 20
+
+
+def panel_hash(payload):
+    import hashlib
+    from .data import OUT
+
+    m = read(OUT / "manifest.json")
+    bad = set(read(DEST / "availability.json")["empty"])
+    ids = []
+    for s in m["train"]:
+        for i in m["by"][s]:
+            if (
+                i not in bad
+                and m["obs"][i]["payload"] == payload
+                and (payload != "S2_MSI" or i.startswith("anc_s2:"))
+            ):
+                ids.append(i)
+                break
+        if len(ids) == 16:
+            break
+    return hashlib.sha256(repr(ids).encode()).hexdigest()
 
 
 def signature():
@@ -21,7 +42,12 @@ def signature():
     return {
         "lock": lock(),
         "availability": sha(DEST / "availability.json"),
-        "format": 5,
+        "format": 6,
+        "index": sha(DEST / "index.json"),
+        "contract": contract(),
+        "fixed_panels": {p: panel_hash(p) for p in ("S2_MSI", "S1_SAR", "L8_TIRS")},
+        "budget": [BS, 1250, 1749, 1750, 2749, 0.60],
+        "legacy": legacy_hashes(),
         "census": sha(DEST / "census.json"),
         "code": {
             str(p.relative_to(base.parent)): sha(p)
@@ -36,6 +62,11 @@ def signature():
                 base.parent / "pd_here_stage76/data_eo30k.py",
                 base.parent / "pd_here_stage68/data.py",
                 base.parent / "pd_here_stage73c.py",
+                base.parent / "pd_here_stage73/diagnostics.py",
+                base.parent / "pd_here_stage73/batch.py",
+                base.parent / "pd_here_stage72/batch.py",
+                base.parent / "pd_here_stage65/panel.py",
+                base.parent / "pd_here_vnext/data.py",
                 base.parent / "pd_here/data.py",
                 base.parent / "pd_here_vnext/schedule.py",
                 *base.parent.glob("eval_pd_here_stage[67][84].py"),
@@ -73,15 +104,37 @@ def optim(net):
     return torch.optim.AdamW(groups, fused=True, weight_decay=0.04)
 
 
+def legacy_hashes():
+    from importlib.util import find_spec
+
+    return {
+        k: sha(Path(find_spec(k).origin))
+        for k in (
+            "eval_pd_here_stage68",
+            "eval_pd_here_stage74",
+            "evaluate_retrieval_300",
+        )
+        if find_spec(k)
+    }
+
+
 def fixed(d, stats, bad):
-    ids = [
-        i
-        for s in d.m["train"]
-        for i in d.m["by"][s]
-        if i not in bad and i.startswith("anc_s2:")
-    ][:16]
-    assert len(ids) == 16
-    return bundle(d, [(i, []) for i in ids], stats, None, cross=False)
+    from .health import panel
+
+    return panel(d, stats, bad, "S2_MSI")
+
+
+def unhealthy(z, base, lv):
+    key = f"C{lv}_rank"
+    if not math.isfinite(z[key]):
+        raise FloatingPointError(key)
+    return z[key] < max(10 if lv == 2 else 6, 0.60 * base[key])
+
+
+def collapsed(history, base):
+    return len(history) >= 3 and any(
+        all(unhealthy(z, base, lv) for z in history[-3:]) for lv in (2, 3)
+    )
 
 
 def weights(i, mode):
@@ -137,6 +190,7 @@ def checkpoint(path, net, opt, i, args, history):
             "step": i,
             "config": args,
             "history": history,
+            "monitor": net.monitor,
             "net": net.state_dict(),
             "opt": opt.state_dict(),
             "cpu": torch.get_rng_state(),
@@ -158,6 +212,11 @@ def restore(path, net, opt, args, prefix):
         assert ck["step"] == 1250 and ck["history"][-1]["teacher_synced"]
     else:
         assert old == args
+    assert (
+        ck["monitor"]["hash"] == net.monitor["hash"]
+        and ck["monitor"]["mode"] == args["desc_mode"]
+    )
+    net.monitor = ck["monitor"]
     net.load_state_dict(ck["net"])
     opt.load_state_dict(ck["opt"])
     for g in opt.param_groups:
@@ -174,10 +233,14 @@ def coverage(d, b):
     out = Counter()
     if t is None and getattr(b, "latent", None) is None:
         return {}
+    for a, y in b.loaded:
+        out["sampled/" + lineage(d.obs[a], d.obs[y])] += 1
     for a, y in b.matched:
+        out["value/" + lineage(d.obs[a], d.obs[y])] += 1
         out[stratum(d.obs[a], d.obs[y])] += 1
         out["direction/" + d.obs[a]["payload"] + "->" + d.obs[y]["payload"]] += 1
     for a, y in getattr(getattr(b, "latent", None), "keys", []):
+        out["latent/" + lineage(d.obs[a], d.obs[y])] += 1
         out["latent_" + stratum(d.obs[a], d.obs[y])] += 1
     out["sources"] = len({a for a, y in b.matched}) / len(b.ids)
     out["value_cells"] = len(t.y) if t else 0
@@ -224,7 +287,8 @@ def validate_card(folder):
         row = card["tasks"].get(task, {})
         val = row.get("val_mean")
         if (
-            row.get("status") != "OK"
+            not row.get("registration")
+            or row.get("status") != "OK"
             or row.get("seeds") != PROBE_SEEDS
             or len(row.get("val_scores", ())) != len(PROBE_SEEDS)
             or not all(math.isfinite(x) and 0 <= x <= 100 for x in row["val_scores"])
@@ -239,6 +303,10 @@ def validate_card(folder):
     return vals
 
 
+def partitions():
+    return {p.name: sha(p) for p in sorted((DEST / "partitions").glob("*.json"))}
+
+
 def require_gate(mode, seed):
     if not __debug__:
         raise RuntimeError("Run without -O to enforce dataset and geometry checks")
@@ -248,13 +316,15 @@ def require_gate(mode, seed):
         raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
     gate = read(result)
     if not (
-        gate.get("passed") is True
+        gate.get("version") == 6
+        and gate.get("passed") is True
         and gate.get("updates") == 0
         and gate["descriptor"] == mode
         and gate["seed"] == seed
         and gate["signature"] == signature()
         and gate["export_sha"] == sha(folder / "ema_0.pt")
         and gate["card_sha"] == sha(folder / "scorecard.json")
+        and gate["partitions"] == partitions()
         and gate["validation"] == validate_card(folder)
     ):
         raise RuntimeError("Failed, stale or incomplete step-zero gate")
@@ -294,6 +364,12 @@ def run(name, stop_at, init_prefix, resume, **args):
     opt = optim(net)
     schedule(opt, 0, total)
     panel = fixed(d, stats, bad)
+    net.monitor = dict(
+        hash=panel.panel_hash,
+        mode=args["desc_mode"],
+        base=diagnose(net.encoder, panel),
+        epochs=[],
+    )
     path = folder / "resume.pt"
     i, h = (
         restore(init_prefix or path, net, opt, args, bool(init_prefix))
@@ -370,8 +446,8 @@ def run(name, stop_at, init_prefix, resume, **args):
                 if i == 1250:
                     z = h[-1]["online"]
                     if not (
-                        z["C2_rank"] >= 10
-                        and z["C3_rank"] >= 6
+                        not unhealthy(z, net.monitor["base"], 2)
+                        and not unhealthy(z, net.monitor["base"], 3)
                         and z["C2_cos"] < 0.97
                         and z["C3_cos"] < 0.97
                     ):
@@ -380,10 +456,17 @@ def run(name, stop_at, init_prefix, resume, **args):
                     net.teacher.load_state_dict(net.encoder.state_dict(), strict=True)
                     h[-1]["ema"] = diagnose(net.teacher, panel)
                     h[-1]["teacher_synced"] = True
-                if i % span == 0 and i - 2 * span > 1250:
-                    last = [h[i - 1 - j]["online"] for j in (0, span, 2 * span)]
-                    if all(z["C2_rank"] < 10 and z["C3_rank"] < 6 for z in last):
-                        fail("Online rank collapse for three consecutive epochs")
+                if not all(
+                    math.isfinite(q)
+                    for branch in ("online", "ema")
+                    for q in h[-1][branch].values()
+                ):
+                    fail("Nonfinite diagnostics")
+                if i % span == 0 and i - span >= 1250:
+                    net.monitor["epochs"].append(h[-1]["online"])
+                    if collapsed(net.monitor["epochs"], net.monitor["base"]):
+                        fail("Individual layer collapse")
+
             if i in (1250, 4000, 8000, 14000, total):
                 snap()
             if i % 750 == 0 or i in (1250, 4000, 8000, 14000, end):

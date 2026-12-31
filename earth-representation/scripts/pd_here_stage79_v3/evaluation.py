@@ -12,7 +12,23 @@ from torch.nn import functional as F
 
 from .batch import bundle, frozen, physical
 from .data import DEST, OUT, REFERENCES, matched, params, sha
-from .geometry import days, protected, stratum
+from .geometry import days, protected, stratum, evaluate, lineage
+from .physics import register, OMEGA, KXY, OT
+
+
+def contract():
+    return dict(
+        omega=OMEGA.tolist(),
+        kxy=KXY.tolist(),
+        ot=OT.tolist(),
+        width=33,
+        version=6,
+        scale="pi/8",
+        gain=[1, 0.25, 0.25],
+        units=REFERENCES,
+    )
+
+
 from .model import Encoder
 
 
@@ -22,7 +38,8 @@ def export_encoder(enc, path, stats, step=0):
     torch.save(
         {
             "format": "pd_here_stage79_joint",
-            "version": 5,
+            "version": 6,
+            "contract": contract(),
             "input_mode": getattr(enc, "input_mode", "dual"),
             "backbone": getattr(enc, "backbone", "swin_base"),
             "step": step,
@@ -40,7 +57,8 @@ def load_encoder(path, device="cuda", *, for_inference=False):
     ck = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     if (
         ck.get("format") != "pd_here_stage79_joint"
-        or ck.get("version") != 5
+        or ck.get("version") != 6
+        or ck.get("contract") != contract()
         or ck.get("stats") != REFERENCES
     ):
         raise ValueError("Incompatible joint encoder or measurement units")
@@ -73,17 +91,32 @@ class ScoreAdapter:
         self.supports_multimodal = True
         self.spec = ev_module.ea.bench.sen12_specs()
         self.layout_cache = {}
+        self.reg = []
 
     @torch.no_grad()
     def encode(self, x_nchw, bands, dx, dy, qa_nchw=None, *, grid=None):
         from types import SimpleNamespace
 
+        identity_meta = {}
+        if getattr(bands, "task", getattr(self, "task", None)) in (
+            "sen1floods11_s2",
+            "mados",
+        ):
+            identity_meta = dict(
+                payload="S2_MSI",
+                band_indices=[self.ev.ea.bench.BANDS.index(b) for b in bands],
+            )
+        if getattr(bands, "task", getattr(self, "task", None)) == "sen1floods11_s1":
+            identity_meta = dict(payload="S1_SAR")
         bands = self.ref._wrap_optical(
             tuple(
                 self.spec[self.ev.ea.bench.BANDS.index(b)] if isinstance(b, str) else b
                 for b in bands
             )
         )
+        if getattr(self, "audit", False):
+            ids = [register(identity_meta, j, b) for j, b in enumerate(bands)]
+            self.reg.append((ids, len(x_nchw)))
         assert not _is_exact_rgb([_wavelength_um(b) for b in bands])
         x = x_nchw.cuda().float()
         q = torch.isfinite(x)
@@ -108,10 +141,13 @@ class ScoreAdapter:
             for i in range(len(x))
         ]
         scale = [params(v, v.q, stats) for v in views]
-        key = (tuple(bands), float(dx), float(dy), grid)
+        key = (tuple(bands), float(dx), float(dy), grid, repr(identity_meta))
         if key not in self.layout_cache:
             self.layout_cache[key] = physical(
-                views[:1], [{}], x.device, identity=self.enc.input_mode == "id"
+                views[:1],
+                [identity_meta],
+                x.device,
+                identity=self.enc.input_mode == "id",
             )
         raw = tuple(t.expand(len(x), *t.shape[1:]) for t in self.layout_cache[key])
         b = SimpleNamespace(
@@ -169,12 +205,18 @@ def h1(d, net, stats, include_seen=True, limit=None):
     miss = {}
     for a, b, g in m["B"]:
         assert d.obs[a]["site_id"] in m["h1"] and d.obs[b]["calibration_ok"]
-        directions[a].append((b, g))
+        if evaluate(d.obs[a], d.obs[b]):
+            directions[a].append((b, g))
     if include_seen:
         for s in m["h1"]:
             for a, b, ok, g, _ in m["edges"].get(s, []):
-                if ok and not protected(d.obs[a]["payload"], d.obs[b]["payload"]):
-                    directions[a].append((b, g))
+                if (
+                    ok
+                    and evaluate(d.obs[a], d.obs[b])
+                    and not protected(d.obs[a]["payload"], d.obs[b]["payload"])
+                ):
+                    if evaluate(d.obs[a], d.obs[b]):
+                        directions[a].append((b, g))
     valid = []
     for a, targets in directions.items():
         if limit and len(valid) >= 8 * limit:
@@ -196,6 +238,7 @@ def h1(d, net, stats, include_seen=True, limit=None):
         valid = valid[: 8 * limit]
     metrics = defaultdict(list)
     passed = set()
+    records = []
     n = 0
     for rows in batches(valid, 8):
         b = bundle(d, rows, stats, None)
@@ -208,6 +251,29 @@ def h1(d, net, stats, include_seen=True, limit=None):
         for k, (a, y, j, u) in enumerate(t.labels):
             s = t.group == k
             name = d.obs[a]["payload"] + "->" + d.obs[y]["payload"]
+            x, y0 = d.obs[a], d.obs[y]
+            u = d.get(y).bands[j].quantity
+            category = stratum(x, y0)
+            dt = days(x, y0)
+            name += "|" + category + "|" + lineage(x, y0) + "|" + u + "|" + str(j)
+            records.append(
+                dict(
+                    site_id=x["site_id"],
+                    src_id=a,
+                    dst_id=y,
+                    src_payload=x["payload"],
+                    dst_payload=y0["payload"],
+                    band=j,
+                    quantity=u,
+                    stratum=category,
+                    dt_days=dt,
+                    window_state=[o["_clock"]["state"] for o in (x, y0)],
+                    lineage=lineage(x, y0),
+                    cells=int(s.sum()),
+                    area=float(t.weight[s].sum()),
+                    **regression(t.y[s], pred[s], t.weight[s]),
+                )
+            )
             metrics[name].append(
                 (
                     d.obs[a]["site_id"],
@@ -220,10 +286,6 @@ def h1(d, net, stats, include_seen=True, limit=None):
                 )
             )
             passed.add((a, y))
-    strata = {
-        d.obs[a]["payload"] + "->" + d.obs[y]["payload"]: stratum(d.obs[a], d.obs[y])
-        for a, y in passed
-    }
     totals = defaultdict(int)
     for a, y in passed:
         totals[d.obs[a]["payload"] + "->" + d.obs[y]["payload"]] += 1
@@ -231,7 +293,8 @@ def h1(d, net, stats, include_seen=True, limit=None):
         "batches": n,
         "by_observation": metrics,
         "effective": dict(totals),
-        "strata": strata,
+        "records": records,
+        "edge_count": len(passed),
         "missing": miss,
         "metrics": {k: summarize(v) for k, v in metrics.items()},
     }
@@ -264,9 +327,12 @@ def probe_rows(d, split):
                 for a, b, g in d.m["B"]
                 if a in ids and d.obs[a]["payload"] == "S2_MSI"
             )
-        if pairs:
-            a = pairs[0][0]
-            rows.append((a, [(y, g) for x, y, g in pairs if x == a]))
+        for a in dict.fromkeys(r[0] for r in pairs):
+            es = [
+                (y, g) for x, y, g in pairs if x == a and evaluate(d.obs[a], d.obs[y])
+            ]
+            if es:
+                rows.append((a, es))
     return rows
 
 
@@ -461,12 +527,13 @@ def temporal_delta(d, net, stats, limit=None):
     from itertools import combinations
 
     out = defaultdict(list)
+    bank = {}
     for site in d.m["h1"]:
         groups = defaultdict(list)
         edges = {(a, b): g for a, b, ok, g, _ in d.m["edges"].get(site, []) if ok}
         for i in d.m["by"][site]:
             x = d.obs[i]
-            if x["calibration_ok"] and x["acq_date"]:
+            if x["calibration_ok"] and evaluate(x, x):
                 groups[x["payload"]].append(i)
         for key, ids in groups.items():
             ids.sort(key=lambda i: d.obs[i]["acq_date"])
@@ -474,8 +541,8 @@ def temporal_delta(d, net, stats, limit=None):
                 if (
                     (a, y) not in edges
                     or (a, z) not in edges
-                    or not days(d.obs[a], d.obs[y])
-                    or not days(d.obs[y], d.obs[z])
+                    or days(d.obs[a], d.obs[y]) <= 0
+                    or days(d.obs[y], d.obs[z]) <= 0
                 ):
                     continue
                 try:
@@ -496,6 +563,7 @@ def temporal_delta(d, net, stats, limit=None):
                     [(a, [(y, g), (z, g)])],
                     stats,
                     None,
+                    cross_latent=True,
                 )
                 t = b.cross
                 if t is None:
@@ -510,7 +578,33 @@ def temporal_delta(d, net, stats, limit=None):
                     ]
                     for f in levels
                 ]
+                support = (
+                    key,
+                    src.pitch,
+                    src.n,
+                    src.band_native_m,
+                    g,
+                    src.q.any(0).numpy().tobytes(),
+                )
+                tag_name = "within_scene_shuffle"
+                if support in bank and bank[support][0] != site:
+                    shuffled = [f.to(levels[0].device) for f in bank[support][1]]
+                    tag_name = "cross_site_shuffle"
+                bank[support] = (site, [f.cpu() for f in levels])
+                if b.latent is not None:
+                    for label, h in (("real", levels), (tag_name, shuffled)):
+                        out[key + "_latent_" + label].append(
+                            (site, dict(cross_f=float(net.latent(b, h, p, None, 1))))
+                        )
                 predictions = [net.cross(b, f, p)[0] for f in (levels, shuffled)]
+                original = t.raw
+                swap = original[2].clone()
+                for k, (_, target, _, _) in enumerate(t.labels):
+                    j0 = next(j for j, row in enumerate(t.labels) if row[1] != target)
+                    swap[k, [0, 1, 6, 7]] = original[2][j0, [0, 1, 6, 7]]
+                t.raw = (*original[:2], swap, original[3])
+                predictions.append(net.cross(b, levels, p)[0])
+                t.raw = original
                 for j in range(len(u.bands)):
                     ix = [k for k, row in enumerate(t.labels) if row[2] == j]
                     if len(ix) != 2:
@@ -519,7 +613,8 @@ def temporal_delta(d, net, stats, limit=None):
                     if l.sum() < 2:
                         continue
                     assert torch.equal(t.weight[l], t.weight[r])
-                    for tag, pred in zip(("real", "shuffle"), predictions):
+                    assert torch.equal(t.cell_ids[l], t.cell_ids[r])
+                    for tag, pred in zip(("real", tag_name, "date_swap"), predictions):
                         out[key + "_" + tag].append(
                             (
                                 site,
@@ -532,7 +627,16 @@ def temporal_delta(d, net, stats, limit=None):
                     break
         if limit and sum(map(len, out.values())) >= limit * 2:
             break
-    return {k: summarize(v) for k, v in out.items()}
+    return {
+        k: (
+            summarize(v)
+            if "_latent_" not in k
+            else dict(
+                sites=len(v), cross_f=float(np.mean([z["cross_f"] for _, z in v]))
+            )
+        )
+        for k, v in out.items()
+    }
 
 
 def extract_scorecard(encode, images, bands, dx, dy, batch_size=32, qa=None):
@@ -561,24 +665,23 @@ def validation_only(ck, probe):
     from .data import save
     from .runtime import PROBE_SEEDS, REFERENCE_VAL
 
-    with patch.object(
-        sys,
-        "argv",
-        [
-            "eval_pd_here_stage68.py",
-            "--arm",
-            "paired_phys",
-            "--gpu",
-            "0",
-            "--dry-check",
-        ],
-    ):
-        import eval_pd_here_stage68 as ev
-    ev.args.dry_check = ev.s65_eval.args.dry_check = False
-    ev.s65_eval.data = ev.data
-    import eval_pd_here_stage74 as ref
+    from types import SimpleNamespace as NS
+    from pd_here_stage68.data import Band
+    import evaluate_retrieval_300 as legacy
 
-    adapter = ScoreAdapter(ck, "stage79_v3", ref, ev)
+    saved = list(sys.path)
+    try:
+        legacy._add_paths()
+        import encoder_adapter as ea
+    finally:
+        sys.path[:] = saved
+    ref = NS(
+        _wrap_optical=lambda xs: tuple(
+            b if isinstance(b, Band) else Band(b, "reflectance") for b in xs
+        )
+    )
+    adapter = ScoreAdapter(ck, "stage79_v3", ref, NS(ea=ea))
+    adapter.audit = True
     if adapter.meta["step"] != 0 or any(
         p.requires_grad for p in adapter.enc.parameters()
     ):
@@ -593,16 +696,19 @@ def validation_only(ck, probe):
         "tasks": {},
     }
     for task in REFERENCE_VAL:
+        adapter.task = task
+        adapter.reg.clear()
+        requested = ("train", "val")
         if task == "sen1floods11_s1":
-            ds = card.load_sen1floods11_s1()
+            ds = card.load_sen1floods11_s1(splits=requested)
         elif task == "chesapeake_naip":
-            ds = card.load_chesapeake_naip()
+            ds = card.load_chesapeake_naip(splits=requested)
         else:
-            ds = card.load_pangaea_official(task, ev.pt)
+            ds = card.load_pangaea_official(task, None, splits=requested)
         if ds["status"] != "READY":
             raise FileNotFoundError(str(ds))
         splits = ds["splits"]
-        splits.pop("test", None)
+        assert tuple(splits) == requested
         tr, va = splits["train"], splits["val"]
         feats = [
             extract_scorecard(
@@ -630,7 +736,38 @@ def validation_only(ck, probe):
             seeds=PROBE_SEEDS,
             epochs=40,
         )
-        report["tasks"][task] = {"status": "OK", **result}
+        from collections import Counter
+
+        ids = adapter.reg[0][0]
+        assert all(i == ids for i, n in adapter.reg)
+        count = sum(n for i, n in adapter.reg)
+        counts = Counter(k for _, k in ids)
+        closed = counts["unique"] == len(ids)
+        reg = dict(
+            channels=dict(counts),
+            samples=count,
+            rates={
+                k: counts[k] / len(ids)
+                for k in ("unique", "unknown", "missing", "conflict")
+            },
+            sample_counts={
+                k: count if counts[k] else 0
+                for k in ("unique", "unknown", "missing", "conflict")
+            },
+            merged=len(ids) - len(set(i for i, k in ids)),
+            mixed=len(counts) > 1,
+            merged_rate=1 - len(set(i for i, k in ids)) / len(ids),
+            sample_rates={
+                k: float(counts[k] > 0)
+                for k in ("unique", "unknown", "conflict", "missing")
+            },
+        )
+        report["tasks"][task] = {
+            "status": "OK",
+            "registration": reg,
+            "closed_scores": result["val_scores"] if closed else None,
+            **result,
+        }
         save(ck.parent / "scorecard.json", report)
         print(task, result["val_mean"], flush=True)
         del ds, splits, feats, tr, va

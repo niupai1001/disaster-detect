@@ -126,8 +126,61 @@ def bench(d, net, stats, bad):
 
         def step(batch, accel, diag=False, mode=mode):
             net.zero_grad(set_to_none=True)
+            calls = []
+            if diag:
+                hook = net.encoder.register_forward_hook(
+                    lambda mod, inp, out: calls.append(out)
+                )
             m = net(batch, *weights(2750, mode), accel)
+            if diag:
+                hook.remove()
+                assert len(calls) == 1
             diag = gradients(net, m) if diag and mode != "u" else {}
+            if diag:
+                features, desc = calls[0]
+                diag["online_forwards"] = len(calls)
+                with torch.no_grad():
+                    shuffled = [f.flip(1) for f in features]
+                    peers = []
+                    for i, a in enumerate(batch.ids):
+                        va = d.get(a)
+                        match = next(
+                            (
+                                j
+                                for j, k in enumerate(batch.ids)
+                                if d.obs[k]["site_id"] != d.obs[a]["site_id"]
+                                and d.obs[k]["payload"] == d.obs[a]["payload"]
+                                and d.get(k).pitch == va.pitch
+                                and d.get(k).n == va.n
+                                and d.get(k).band_native_m == va.band_native_m
+                                and torch.equal(batch.vis[j], batch.vis[i])
+                            ),
+                            None,
+                        )
+                        if match is not None:
+                            for f, g in zip(features, shuffled):
+                                g[i].copy_(f[match])
+                            peers.append([i, match])
+                    diag["shuffle"] = dict(
+                        matched=peers, fallback="within_scene_reverse"
+                    )
+                    t = batch.cross
+                    pred, query = net.cross(batch, features, desc)
+                    original = t.y
+                    t.y = torch.full_like(original, float("nan"))
+                    pred2, q2 = net.cross(batch, features, desc)
+                    assert torch.equal(pred, pred2) and torch.equal(query, q2)
+                    t.y = original
+                    from .model import value_loss
+
+                    y, _ = net.response(
+                        t, batch, shuffled, desc, net.encoder.entry.operator(t.raw)
+                    )
+                    diag["shuffle_y"] = float(value_loss(t, y, len(batch.x)))
+                    if mode == "j_cj":
+                        diag["shuffle_z"] = float(
+                            net.latent(batch, shuffled, desc, None, len(batch.x))
+                        )
             if diag:
                 for key in ("cross_y", "cross_f"):
                     if key in m:
@@ -135,6 +188,23 @@ def bench(d, net, stats, bad):
                             m[key], net.encoder.entry.generate.weight, retain_graph=True
                         )[0]
                         assert torch.isfinite(grad).all() and grad.norm() > 0, key
+                        gs = torch.autograd.grad(
+                            m[key], features, retain_graph=True, allow_unused=True
+                        )
+                        live = [(f, g) for f, g in zip(features, gs) if g is not None]
+                        path = torch.autograd.grad(
+                            [f for f, g in live],
+                            [
+                                net.encoder.entry.generate.weight,
+                                net.encoder.layers[-1].blocks[-1].mlp.fc2.weight,
+                            ],
+                            [g for f, g in live],
+                            retain_graph=True,
+                        )
+                        diag[key] = [float(t.norm()) for t in path]
+                        assert all(
+                            torch.isfinite(t).all() and t.norm() > 0 for t in path
+                        )
             m["total"].backward()
             return m, diag
 
@@ -171,7 +241,7 @@ def bench(d, net, stats, bad):
             if k in ref
         )
         le = max(float((m[k] - test[k]).detach().abs()) for k in m)
-        assert ge == le == 0, (ge, le)
+        assert ge == le == 0, (ge, le, {k: float((m[k] - test[k]).abs()) for k in m})
         del ref
         times = []
         for _ in range(6):
@@ -242,10 +312,17 @@ def check(mode="phys", seed=73):
     folder = gate_dir(mode, seed)
     folder.mkdir(exist_ok=True, parents=True)
     path = folder / "preflight.json"
-    report = {"updates": 0, "seed": seed, "descriptor": mode, "passed": False}
+    report = {
+        "version": 6,
+        "updates": 0,
+        "seed": seed,
+        "descriptor": mode,
+        "passed": False,
+    }
     save(path, report)
     torch.use_deterministic_algorithms(True)
     c = read(DEST / "census.json")
+    assert c["version"] == 6 and c["index"] == sha(DEST / "index.json")
     assert c["lock"] == lock() and c["geometry"] == sha(
         Path(__file__).with_name("geometry.py")
     )
@@ -261,6 +338,7 @@ def check(mode="phys", seed=73):
     )
     save(path, report)
     d = Inputs()
+    assert d.m["eligible"] == read(DEST / "index.json")["eligible"]
     d.use_ids = mode == "id"
     stats, bad = frozen()
     torch.manual_seed(seed)
@@ -268,6 +346,29 @@ def check(mode="phys", seed=73):
     assert not any("patch_embed" in k for k in net.state_dict())
     versions = [p._version for p in net.parameters()]
     report["parameters"] = sum(p.numel() for p in net.encoder.parameters())
+    from .health import audit, audit_ok
+    import hashlib, traceback
+
+    report["initial"] = {
+        k: hashlib.sha256(p.detach().cpu().numpy().tobytes()).hexdigest()
+        for k, p in net.named_parameters()
+        if not k.startswith("teacher.")
+    }
+    report["id_params"] = sum(
+        p.numel() for k, p in net.encoder.named_parameters() if ".ids." in k
+    )
+    checks = report["checks"] = {}
+
+    def record(key, fn, predicate=lambda x: True):
+        try:
+            report[key] = fn()
+            checks[key] = "pass" if predicate(report[key]) else "fail"
+        except Exception:
+            checks[key] = "fail"
+            report[key + "_error"] = traceback.format_exc()
+            print(report[key + "_error"], flush=True)
+        save(path, report)
+
     health = report["health"] = {}
     amp = report["sensitivity"] = {}
     for name in ("S2_MSI", "S1_SAR", "L8_TIRS"):
@@ -278,24 +379,27 @@ def check(mode="phys", seed=73):
             amp[name] = sensitivity(
                 net.teacher, b, *((0.05, 0.30) if name == "S2_MSI" else (290.0, 310.0))
             )
-        del b
-    report["inputs"] = inputs(d, net, stats, bad)
-    report["contrasts"] = contrasts(net.teacher, d, stats, bad)
-    save(path, report)
-    print(report["contrasts"], flush=True)
-    if not (
-        all(x["ok"] for x in health.values())
-        and report["contrasts"]["ok"]
-        and all(
+        assert b.panel_hash == sig["fixed_panels"][name]
+        record(name, lambda: audit(net.teacher, b, d, stats, name), audit_ok)
+        b = None
+    checks["health"] = "pass" if all(z["ok"] for z in health.values()) else "fail"
+    checks["amplitude"] = (
+        "pass"
+        if all(
             v[k + "_rms_diff"] >= 0.05 and v[k + "_cos_distance"] > 1e-6
             for rows in amp.values()
             for v in rows.values()
             for k in ("tok", "C2")
         )
-    ):
-        raise RuntimeError(f"Failed representation checks. See {path}")
-    report["cold"] = cold(d, net, stats, bad)
-    report["benchmark"] = bench(d, net, stats, bad)
+        else "fail"
+    )
+    record("inputs", lambda: inputs(d, net, stats, bad))
+    record(
+        "contrasts", lambda: contrasts(net.teacher, d, stats, bad), lambda z: z["ok"]
+    )
+    record("cold", lambda: cold(d, net, stats, bad))
+    record("benchmark", lambda: bench(d, net, stats, bad))
+    print(checks, flush=True)
     assert versions == [p._version for p in net.parameters()]
     ck = folder / "ema_0.pt"
     export_encoder(net.teacher, ck, stats, 0)
@@ -306,27 +410,53 @@ def check(mode="phys", seed=73):
         for k, x in check_enc.state_dict().items()
     )
     report["export_sha"] = sha(ck)
+    with torch.no_grad():
+        b = panel(d, stats, bad, "S2_MSI")
+        check_enc.cuda()
+        expected = net.teacher(b, True)[0]
+        assert all(torch.equal(x, y) for x, y in zip(expected, check_enc(b, True)[0]))
+        b.raw[2][:, [0, 1, 6, 7]] = 0
+        assert all(torch.equal(x, y) for x, y in zip(expected, check_enc(b, True)[0]))
+        checks["export"] = "pass"
+        b = None
     save(path, report)
-    del check_enc, net, d
+    del check_enc
+    net = d = None
     gc.collect()
     torch.cuda.empty_cache()
     # The child fits only the official frozen readout. Do not open held-out
     # cross-sensor pairs or select checkpoints by any test score.
-    subprocess.run(
+    child = subprocess.run(
         [
             sys.executable,
             str(Path(__file__).resolve().parents[1] / "eval_stage79_v3.py"),
             "validation",
             str(ck),
         ],
-        check=True,
+        check=False,
     )
-    report["validation"] = validate_card(folder)
-    report["card_sha"] = sha(folder / "scorecard.json")
+    from .runtime import partitions
+
+    report["partitions"] = partitions()
+    checks["split"] = "pass" if len(report["partitions"]) == 10 else "fail"
+    record("validation", lambda: validate_card(folder))
+    if child.returncode:
+        checks["validation"] = "fail"
+    report["child_exit"] = child.returncode
+    if child.returncode == 0:
+        rows = read(folder / "scorecard.json")["tasks"]
+        report["task_status"] = {
+            k: "pass" if k in rows and rows[k]["val_mean"] >= floor else "fail"
+            for k, floor in report["floors"].items()
+        }
+    if (folder / "scorecard.json").exists():
+        report["card_sha"] = sha(folder / "scorecard.json")
     if signature() != sig or report["export_sha"] != sha(ck):
         raise RuntimeError("Code, data or encoder changed during validation")
-    report["passed"] = True
+    report["passed"] = all(z == "pass" for z in checks.values())
     save(path, report)
+    if not report["passed"]:
+        raise RuntimeError(str(checks))
     print("PASS", path, flush=True)
 
 
@@ -365,9 +495,11 @@ def inspect_environment():
         STAGE76.parent / "stage75_eo30k/split_5k_v1.json",
         STAGE76.parent / "stage65/panel.json",
         STAGE76.parent / "stage6_preflight/pairs_frozen_v2_ready.json",
-        CHESAPEAKE_CACHE,
+        ROOT / "data/raw/chesapeake_naip/chesapeake_geobench_v02_reconversion",
         SEN1FLOODS_RAW / "data/flood_events/HandLabeled/S1Hand",
-        *(PANGAEA_CACHE / (name + ".pt") for name in ("sen1floods11", "hls", "mados")),
+        ROOT / "data/raw/mados/splits",
+        ROOT / "data/raw/hls_burn_scars/training",
+        ROOT / "training-runs/pd_here/public_tests_baseline7/hls_official/split.json",
     ]
     checks.update({str(p.relative_to(ROOT)): p.exists() for p in paths})
     env = os.environ.get("LOCALAPPDATA")

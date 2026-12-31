@@ -2,19 +2,21 @@
 
 ## Stage 79 联合物理观测描述与动态卷积入口
 
-本次源码基于 pd-here 的 `2daf9bd05b3c3d57d5aebe4794473d43230ffb46`。沿用三条脚本路径，输出改到 `outputs/pd_here_s60/stage79_joint`。旧版 V3 的断点、统计表、评分和准入状态不参与此次重构。方法和假设见 [DESIGN](docs/DESIGN.md)，元数据、单位和匹配规则见 [DATA](docs/DATA.md)。
+本次源码基于 stage79-joint 的 `4dd1060a47dc13e727e9a4fe9befdc0275368959`。沿用三条脚本路径，输出改到 `outputs/pd_here_s60/stage79_joint_v6`。旧版 V3 的断点、统计表、评分和准入状态不参与此次重构。方法和假设见 [DESIGN](docs/DESIGN.md)，元数据、单位和匹配规则见 [DATA](docs/DATA.md)。
 
 ### 应用与核对
 
 在仓库根目录对基线提交使用补丁。若已取得修改后的整套源码，无需再次打补丁。以下其余命令均在 `earth-representation` 下执行。补丁不会修改历史数据或实验记录。
 
 ```bash
-git apply --check Stage79_Joint.patch
-git apply Stage79_Joint.patch
+git apply --check Stage79_Joint_v6.patch
+git apply Stage79_Joint_v6.patch
 cd earth-representation
 python -m pytest -q tests/test_stage79_joint.py
 python scripts/gate79_v3.py environment
 ```
+
+私有工作树将 JOINT_LEGACY 指向原工程 scripts 目录，保留当前 scripts 优先级，设置 PYTHONDONTWRITEBYTECODE=1。只读接入原始数据、清单、辅助代码和权重，验证还需 h5py 与 tifffile。新目录中 partitions 存放独立 train/val 派生数据和来源哈希。v5 权重、前缀及准入记录不可复用。
 
 CPU 测试环境为 Python 3.12、PyTorch 2.8、torchvision 0.23、timm 1.0.32、NumPy、Shapely、pyproj、rasterio、einops、pytest。测试使用合成影像，覆盖完整 Swin-Base、反向传播、条件变化、权重导出和冻结评测。`environment` 只读检查服务器关键资源，缺项时返回 2。真实实验仍需要原项目的 3K 清单、传感器注册与本地评测脚本、原数据缓存、官方 Swin 权重和支持 BF16 的 CUDA 环境。详见 [DATA](docs/DATA.md)。CPU 测试不生成放行文件。
 
@@ -26,7 +28,7 @@ python scripts/gate79_v3.py check --desc-mode phys --seed 73
 python scripts/gate79_v3.py check --desc-mode id --seed 73
 ```
 
-`census` 先冻结不可用的观测，再统计实测响应覆盖率、各方向的匹配单元、同星反演对及影像和潜在特征的监督覆盖。`stats` 仅作为兼容命令检查可用性，无训练集统计拟合。每种描述及随机种子单独验收。预检使用真实权重及数据，拟合冻结线性探针，基础模型更新数为零。任何检查失败时先查看 `s79joint_ep00_<模式>_<种子>/preflight.json`。只有最后一项通过后 `passed` 才为真。
+`census` 先冻结不可用的观测，再统计实测响应覆盖率、各方向的匹配单元、同星反演对及影像和潜在特征的监督覆盖。`stats` 仅作为兼容命令检查可用性，无训练集统计拟合。每种描述及随机种子单独验收。预检使用真实权重及数据，拟合冻结线性探针，基础模型更新数为零。任何检查失败时先查看 `s79joint_ep00_<模式>_<种子>/preflight.json`。只有该模式全部硬检查通过后 `passed` 才为真。
 
 ### 训练与评测命令
 
@@ -34,17 +36,17 @@ python scripts/gate79_v3.py check --desc-mode id --seed 73
 
 ```bash
 python scripts/train_stage79_v3.py --name s79joint_pu --desc-mode phys --pair-mode u --seed 73 --stop-at 1250
-python scripts/train_stage79_v3.py --name s79joint_pj --desc-mode phys --pair-mode j_cj --seed 73 --init-prefix outputs/pd_here_s60/stage79_joint/s79joint_pu/step_1250.pt
+python scripts/train_stage79_v3.py --name s79joint_pj --desc-mode phys --pair-mode j_cj --seed 73 --init-prefix outputs/pd_here_s60/stage79_joint_v6/s79joint_pu/step_1250.pt
 python scripts/train_stage79_v3.py --name s79joint_pu --desc-mode phys --pair-mode u --seed 73 --resume
 python scripts/train_stage79_v3.py --name s79joint_iu --desc-mode id --pair-mode u --seed 73 --stop-at 1250
-python scripts/train_stage79_v3.py --name s79joint_ij --desc-mode id --pair-mode j_cj --seed 73 --init-prefix outputs/pd_here_s60/stage79_joint/s79joint_iu/step_1250.pt
+python scripts/train_stage79_v3.py --name s79joint_ij --desc-mode id --pair-mode j_cj --seed 73 --init-prefix outputs/pd_here_s60/stage79_joint_v6/s79joint_iu/step_1250.pt
 python scripts/train_stage79_v3.py --name s79joint_iu --desc-mode id --pair-mode u --seed 73 --resume
 ```
 
 `j_nocj` 只关闭跨观测潜在预测。`--exclude-same-sat-landsat` 剔除同日同星 OLI 与 TIRS 配对，两种描述都支持。4,000 步用于观察收敛和组内差异，不能单凭这一点否决新入口。正式结果按相同源曝光量、初始化和评测协议比较。
 
 ```bash
-python scripts/eval_stage79_v3.py scorecard --ckpt outputs/pd_here_s60/stage79_joint/s79joint_pj/ema_last.pt --adapter stage79_v3 --name s79joint_pj --seeds 73,173,273
+python scripts/eval_stage79_v3.py scorecard --ckpt outputs/pd_here_s60/stage79_joint_v6/s79joint_pj/ema_last.pt --adapter stage79_v3 --name s79joint_pj --seeds 73,173,273
 python scripts/eval_stage79_v3.py probe s79joint_pj
 python scripts/eval_stage79_v3.py h1 s79joint_pj
 python scripts/eval_stage79_v3.py temporal_delta s79joint_pj

@@ -22,7 +22,12 @@ def panel(d, stats, bad, payload):
         if len(ids) == 16:
             break
     assert len(ids) == 16
-    return bundle(d, [(i, []) for i in ids], stats, None, cross=False)
+    import hashlib
+
+    b = bundle(d, [(i, []) for i in ids], stats, None, cross=False)
+    b.panel_hash = hashlib.sha256(repr(ids).encode()).hexdigest()
+    b.area = [float(d.get(i).q.any(0).sum()) * d.get(i).pitch ** 2 for i in ids]
+    return b
 
 
 def metrics(x, ok):
@@ -34,8 +39,15 @@ def metrics(x, ok):
     within = (sums.square().sum(1) - unit.double().square().sum((1, 2))) / (n * (n - 1))
     avg = F.normalize((x.double() * ok[..., None]).sum(1), dim=1)
     sim = avg @ avg.T
+    center = (x * ok[..., None]).sum(1) / n[:, None]
+
+    def rank(a):
+        return erank(a) if (a.double().var(0, unbiased=False).sum() > 1e-15) else 0.0
+
     return {
-        "rank": erank(z),
+        "rank": rank(z),
+        "within_rank": rank((x - center[:, None])[ok]),
+        "between_rank": rank(center),
         "cos": float((sim.sum() - sim.trace()) / (len(x) * (len(x) - 1))),
         "within": float(within.mean()),
     }
@@ -156,9 +168,64 @@ def linear_contrast(rows):
     lower = score(data[idx].sum(1)).quantile(0.025, dim=0)
     if not (torch.isfinite(r2).all() and torch.isfinite(lower).all()):
         raise ValueError("Nonfinite spectral diagnostic")
+
+    def predict(train, val, alpha):
+        a, b = (torch.cat(t).double() for t in zip(*train))
+        mu = a.mean(0)
+        sd = a.std(0).clamp_min(1e-8)
+        a = (a - mu) / sd
+        g = a.T @ a
+        g.diagonal().add_(alpha * len(a))
+        w = torch.linalg.solve(g, a.T @ (b - b.mean(0)))
+        return [((f.double() - mu) / sd) @ w + b.mean(0) for f, _ in val]
+
+    from .evaluation import RIDGE_ALPHAS
+
+    def cv(alpha):
+        errs = []
+        for k in range(4):
+            val = rows[k:16:4]
+            tr = [r for j, r in enumerate(rows[:16]) if j % 4 != k]
+            errs.extend(
+                float((a - y).square().mean())
+                for a, (_, y) in zip(predict(tr, val, alpha), val)
+            )
+        return sum(errs)
+
+    best = min(RIDGE_ALPHAS, key=cv)
+
+    def extra(alpha, j):
+        residual = []
+        total = []
+        raw = []
+        labels = []
+        for pred, (_, label) in zip(predict(rows[:16], rows[16:], alpha), rows[16:]):
+            y = label[:, j].double()
+            p = pred[:, j]
+            raw.append((y - p).square().sum())
+            labels.append(y)
+            residual.append(float(((y - y.mean()) - (p - p.mean())).square().sum()))
+            total.append(float((y - y.mean()).square().sum()))
+        per = [1 - e / a if a > 1e-12 else None for e, a in zip(residual, total)]
+        valid = [v for v in per if v is not None]
+        y = torch.cat(labels)
+        return dict(
+            alpha=alpha,
+            pooled=float(1 - sum(raw) / (y - y.mean()).square().sum()),
+            within=1 - sum(residual) / sum(total) if sum(total) > 1e-12 else None,
+            sites=per,
+            site_mean=sum(valid) / len(valid) if valid else None,
+            null_reason="zero variance",
+        )
+
     return {
-        key: {"r2": float(s), "lower95": float(lo)}
-        for key, s, lo in zip(("nir_red", "nir_swir2"), r2, lower)
+        key: {
+            "r2": float(s),
+            "lower95": float(lo),
+            "fixed": extra(0.001, j),
+            "cv": extra(best, j),
+        }
+        for j, (key, s, lo) in enumerate(zip(("nir_red", "nir_swir2"), r2, lower))
     }
 
 
@@ -225,3 +292,184 @@ def contrasts(enc, d, stats, bad, device="cuda"):
         "scores": scores,
         "ok": ok,
     }
+
+
+@torch.no_grad()
+def audit(enc, b, d, stats, name):
+    from copy import copy
+    from dataclasses import replace
+    from datetime import date, timedelta
+    from .batch import scene
+    from .data import transform
+    from .physics import fields
+
+    v = d.get(b.ids[0])
+    meta = d.original[b.ids[0]]
+
+    def build(view, meta=meta):
+        return scene([view], [view.q], [meta], stats, "cuda", identity=d.use_ids)
+
+    def run(one):
+        h, desc = enc.tokens(one, True)
+        return [
+            enc.entry.operator.coordinates(one.raw),
+            desc,
+            enc.entry.kernels(desc),
+            h,
+            *enc.backbone_forward(h),
+        ]
+
+    def stats_diff(a, b):
+        x = a.float().flatten()
+        y = b.float().flatten()
+        return dict(
+            cos=float(F.cosine_similarity(x, y, dim=0)),
+            rms=float((x - y).square().mean().sqrt()),
+            ratio=float(y.norm() / x.norm()),
+            max=float((x - y).abs().max()),
+        )
+
+    names = ["u", "d", "W", "tok", "C0", "C1", "C2", "C3"]
+
+    def compare(a, b):
+        return {k: stats_diff(x, y) for k, x, y in zip(names, a, b)}
+
+    one = build(v)
+    base = run(one)
+    result = dict(
+        panel=b.panel_hash,
+        area=b.area,
+        counts=[
+            F.max_pool2d(b.qa.any((2, 3)).view(-1, 1, 56, 56).float(), 2**i)
+            .sum((1, 2, 3))
+            .tolist()
+            for i in range(4)
+        ],
+    )
+    if name == "S2_MSI":
+        day = date.fromisoformat(v.date[:10])
+        result["dates"] = {}
+        for delta in (2, 30, 366, None):
+            stamp = (day + timedelta(days=delta)).isoformat() if delta else None
+            other = build(
+                replace(v, date=stamp), dict(meta, acq_date=stamp, parent_product="")
+            )
+            out = run(other)
+            result["dates"][str(delta)] = dict(
+                max=max(float((x - y).abs().max()) for x, y in zip(base, out)),
+                condition=float((fields(one.raw)[2] - fields(other.raw)[2]).norm()),
+            )
+        result["grid"] = {
+            str(p): compare(base, run(build(replace(v, pitch=p))))
+            for p in [10, 20, 5120 / 224]
+        }
+        result["support"] = compare(
+            base, run(build(v, dict(meta, temporal_samples=((1, 1.0),))))
+        )
+    q = one.qa
+    ok = q.any(-1, True)
+    x = transform(
+        one.x.masked_fill(~q, 0), *one.scale[:, None, :, :, None].unbind(3)
+    ).masked_fill(~q, 0)
+    w = base[2]
+
+    def proj(z, k):
+        return torch.einsum("npbs,nbks->npk", z.float(), k) / ok.sum(2).clamp_min(1)
+
+    parts = [proj(x, w[..., :16]), proj(~q & ok, w[..., 16:32]), proj(ok, w[..., 32:])]
+    energy = sum(parts).square().mean()
+    result["components"] = dict(
+        rms=[float(a.square().mean().sqrt()) for a in parts],
+        gram=[[float((a * c).mean() / energy) for c in parts] for a in parts],
+        columns=[
+            float(k.square().mean().sqrt())
+            for k in (w[..., :16], w[..., 16:32], w[..., 32:])
+        ],
+        no_bias=stats_diff(sum(parts), sum(parts[:2])),
+        min_energy=float(one.raw[0].square().sum(-1).min()),
+    )
+    if name != "S1_SAR":
+        ref = copy(one)
+        ref.x = one.scale[:, None, :, 0, None].expand_as(one.x)
+        alt = copy(ref)
+        alt.qa = ref.qa.clone()
+        i, j = (q.sum(-1) > 1)[0].nonzero()[0]
+        k = q[0, i, j].nonzero()[0]
+        alt.qa[0, i, j, k] = False
+        a = run(alt)
+        result["missing"] = float((run(ref)[3] - a[3]).abs().max())
+        alt.x = ref.x.masked_fill(~alt.qa, float("nan"))
+        assert all(torch.equal(x, y) for x, y in zip(a, run(alt)))
+        result["same_side"] = {}
+        for lo, hi in (
+            [(0.15, 0.30), (0.01, 0.03)]
+            if name == "S2_MSI"
+            else [(285.0, 295.0), (305.0, 315.0)]
+        ):
+
+            def uniform(x):
+                a = copy(one)
+                a.x = torch.full_like(one.x, x)
+                return run(a)
+
+            low = uniform(lo)
+            result["same_side"][str(lo)] = dict(
+                noise=compare(low, uniform(lo)), signal=compare(low, uniform(hi))
+            )
+    index = int(q[0].sum((1, 2)).argmax())
+    mask = q[0, index]
+    x0 = one.x[0, index].double()
+
+    def fn(delta):
+        z = transform(
+            x0 + delta[:, None], *one.scale[0].double().T.unsqueeze(-1)
+        ).masked_fill(~mask, 0)
+        valid = mask.any(-1, True)
+        xv = torch.cat([z, ~mask & valid, valid], -1)
+        h = torch.einsum("bs,bks->k", xv, w[0].double()) / valid.sum()
+        entry = enc.entry
+        return F.layer_norm(
+            entry.proj.weight.double() @ h,
+            (128,),
+            entry.norm.weight.double(),
+            entry.norm.bias.double(),
+            entry.norm.eps,
+        )
+
+    delta = torch.zeros(len(mask), dtype=torch.double, device=x0.device)
+    jac = torch.autograd.functional.jacobian(fn, delta)
+    eps = 1e-6
+    fd = torch.stack(
+        [
+            (fn(dx) - fn(-dx)) / (2 * eps)
+            for dx in torch.eye(len(mask), device=x0.device, dtype=torch.double) * eps
+        ],
+        1,
+    )
+    sv = torch.linalg.svdvals(jac)
+    assert torch.allclose(jac, fd, rtol=2e-5, atol=2e-5)
+    prob = sv.square() / sv.square().sum()
+    result["jacobian"] = dict(
+        verified=True,
+        singular=sv.tolist(),
+        unit=v.unit,
+        active=int(mask.any(-1).sum()),
+        rank=float((-torch.special.xlogy(prob, prob)).sum().exp()),
+        error=float((jac - fd).abs().max()),
+    )
+    return result
+
+
+def audit_ok(r):
+    return (
+        all(z["max"] == 0 and z["condition"] > 0 for z in r.get("dates", {}).values())
+        and all(z["u"]["cos"] >= 2**-0.5 - 1e-5 for z in r.get("grid", {}).values())
+        and r.get("support", {"W": {"rms": 1}})["W"]["rms"] > 0
+        and r.get("missing", 1) > 0
+        and all(
+            a["signal"][k]["rms"] > a["noise"][k]["rms"]
+            for a in r.get("same_side", {}).values()
+            for k in ("tok", "C2")
+        )
+        and r["jacobian"]["verified"]
+    )

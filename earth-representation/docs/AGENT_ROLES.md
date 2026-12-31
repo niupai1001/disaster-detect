@@ -1,7 +1,9 @@
 # Agent 职责与交接
 ## 联合观测描述重构的交接
 
-基线为 pd-here 的 2daf9bd05b3c3d57d5aebe4794473d43230ffb46。本次集成范围为 scripts/pd_here_stage79_v3、对应的 gate、train、eval 三个入口及 tests/test_stage79_joint.py。沿用冻结清单与既有数据读取器，新产物仅写入 outputs/pd_here_s60/stage79_joint。禁止复用旧预检、断点或评分卡。完成源码和 CPU 测试不代表真实预检通过，正式训练仍需单独安排。
+基线为 stage79-joint 的 4dd1060a47dc13e727e9a4fe9befdc0275368959。本次集成范围为 scripts/pd_here_stage79_v3、对应的 gate、train、eval 三个入口及 tests/test_stage79_joint.py。沿用冻结清单与既有数据读取器，新产物仅写入 outputs/pd_here_s60/stage79_joint_v6。禁止复用旧预检、断点或评分卡。完成源码和 CPU 测试不代表真实预检通过，正式训练仍需单独安排。
+
+v6 维护者须同时核对清单与 index.json、注册词表、分区缓存来源、初始权重、固定面板和所有独立门槛。验证只允许拟合冻结读出。检查失败保留原始输出，不更换种子、退回旧工件或自动启训。
 
 ## 当前实验交接
 

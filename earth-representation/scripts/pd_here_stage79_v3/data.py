@@ -1,3 +1,7 @@
+import sys, os
+
+if os.environ.get("JOINT_LEGACY"):
+    sys.path.append(os.environ["JOINT_LEGACY"])
 """Read the V2 physical array/QA contracts, never any fitted calibration tables."""
 
 import random
@@ -6,9 +10,9 @@ import torch
 from pd_here_stage79_v2.data import (  # noqa: F401
     OUT,
     ROOT,
-    Inputs,
+    Inputs as Legacy,
     Support,
-    matched,
+    matched as legacy_match,
     pack_one,
     read,
     save,
@@ -16,7 +20,7 @@ from pd_here_stage79_v2.data import (  # noqa: F401
 )
 from torch.nn import functional as F
 
-DEST = OUT.parent / "stage79_joint"
+DEST = OUT.parent / "stage79_joint_v6"
 # (physical reference, soft scale, offset). These are explicit model conventions,
 # not sensor constants. Inputs: reflectance fractions, K, linear power or radiance
 # in the upstream decoder's common units. Offset moves the origin before asinh.
@@ -90,3 +94,111 @@ def visible(v, key, seed):
         q[rng.choice(avail)] = False
         return q
     raise ValueError("Observation needs two valid samples for masked learning")
+
+
+from datetime import date
+from dataclasses import replace
+from pd_here_stage76.data_eo30k import acquisition
+from .geometry import eligible, stratum
+
+
+def clock(meta, v=None):
+    if "_clock" in meta:
+        return meta["_clock"]
+    raw = meta.get("acq_date")
+    parent = (
+        acquisition(meta)
+        if meta.get("parent_product") and meta.get("payload")
+        else None
+    )
+    decoded = getattr(v, "date", None)
+    times = {
+        date.fromisoformat(x[:10]).isoformat() for x in (raw, parent, decoded) if x
+    }
+    conflict = len(times) > 1
+    stamp = None if conflict else next(iter(times), None)
+    w = meta.get("window_days")
+    alt = getattr(v, "window", None)
+    composite = (
+        meta.get("composite")
+        or meta.get("time_precision") == "composite_window"
+        or meta.get("payload", "").startswith("MODIS")
+    )
+    if w is not None and w < 0:
+        raise ValueError("negative time support")
+    if alt and w is not None and alt != w:
+        conflict = True
+    if w is None and alt:
+        w = alt
+    if composite and w == 0:
+        w = None
+    if conflict:
+        stamp = None
+    state = (
+        ("unknown_composite" if composite else "unknown")
+        if w is None
+        else ("instant" if w == 0 else "composite")
+    )
+    return dict(
+        acq_date=stamp,
+        window_days=w,
+        state=state,
+        conflict=conflict,
+        definition=meta.get(
+            "reference_time", "reference" if composite or w else "acquisition"
+        ),
+        sources=[raw, parent, decoded],
+    )
+
+
+def canonical(o, v=None):
+    c = clock(o, v)
+    return dict(o, _clock=c, acq_date=c["acq_date"], window_days=c["window_days"])
+
+
+class Inputs(Legacy):
+    def __init__(self, *a, **kw):
+        search = sys.path[:]
+        try:
+            super().__init__(*a, **kw)
+        finally:
+            sys.path[:] = search
+        self.original = self.obs
+        self.obs = {i: canonical(o) for i, o in self.original.items()}
+        self.m["obs"] = self.obs
+        self.old = self.m["eligible"]
+        self.m["eligible"] = {
+            s: [
+                [a, b, g]
+                for a, b, ok, g, _ in self.m["edges"].get(s, [])
+                if ok and eligible(self.obs[a], self.obs[b])
+            ]
+            for s in self.m["train"]
+        }
+
+    def load(self, i):
+        # Legacy decoder verifies the source archive against original manifest dates.
+        from copy import copy
+
+        decoder = copy(self)
+        decoder.obs = self.original
+        v = Legacy.load(decoder, i)
+        rec = canonical(self.original[i], v)
+        if rec["_clock"] != self.obs[i]["_clock"] and any(
+            rec["_clock"][k] != self.obs[i]["_clock"][k]
+            for k in ("acq_date", "window_days", "conflict")
+        ):
+            raise ValueError("inconsistent decoder contract " + i)
+        return replace(v, date=rec["acq_date"], window=rec["window_days"])
+
+
+def square(v):
+    from .physics import natives
+
+    if isinstance(v.pitch, (tuple, list)):
+        raise ValueError("Square registered grid required")
+    return replace(v, native_bands=tuple(max(x) for x in natives(v)))
+
+
+def matched(a, b, q, grid):
+    yield from legacy_match(square(a), square(b), q, grid)

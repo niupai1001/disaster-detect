@@ -151,7 +151,7 @@ def test_dynamic_weights_permutation_mask_and_units():
     entry = Entry("phys")
     tok, ok, d = entry(a)
     w = entry.kernels(d)
-    assert w.shape == (1, 10, 128, 17) and ok.all()
+    assert w.shape == (1, 10, 128, 33) and ok.all()
     torch.testing.assert_close(
         w.mean(-2), torch.zeros_like(w.mean(-2)), atol=1e-6, rtol=0
     )
@@ -170,12 +170,14 @@ def test_dynamic_weights_permutation_mask_and_units():
     torch.testing.assert_close(first, entry(a)[0])
     a.vis.zero_()
     assert not entry(a)[1].any()
+    for stamp in ("2023-07-12", None):
+        assert torch.equal(
+            w, entry.kernels(entry.operator(pack(replace(v, date=stamp)).raw))
+        )
     for alt in (
         replace(v, pitch=20),
         replace(v, native_bands=(30,) * 10),
-        replace(v, date="2023-07-12"),
         replace(v, window=8),
-        replace(v, date=None),
     ):
         assert not torch.allclose(w, entry.kernels(entry.operator(pack(alt).raw)))
     v = view(thermal())
@@ -259,6 +261,7 @@ def test_physics_and_identity_share_common_initialization(tmp_path):
     v = view((Band(sensor(0.56, 0.06, 10)),))
     a = pack(v, sensor_row("S2_MSI"))
     b = pack(replace(v, bands=(Band(sensor(0.87, 0.06, 10)),)), sensor_row("S2_MSI"))
+    assert not torch.equal(physical(a)[0], physical(b)[0])
     a.raw = ph.physical([v], [sensor_row("S2_MSI")], "cpu", identity=True)
     b.raw = ph.physical(
         [replace(v, bands=(Band(sensor(0.87, 0.06, 10)),))],
@@ -268,7 +271,6 @@ def test_physics_and_identity_share_common_initialization(tmp_path):
     )
     assert a.raw[-1].item() == 1
     torch.testing.assert_close(ident(a)[0], ident(b)[0])
-    assert not torch.equal(physical(a)[0], physical(b)[0])
 
 
 def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
@@ -296,7 +298,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     assert len(calls) == 1 and [list(x.shape) for x in calls[0]] == [
         [1, k * k, c] for k, c in zip((56, 28, 14, 7), (128, 256, 512, 1024))
     ]
-    assert set(loss) == {"fine", "deep", "self_f", "cross_y", "cross_f", "total"}
+    assert set(loss) >= {"fine", "deep", "self_f", "cross_y", "cross_f", "total"}
     torch.testing.assert_close(
         loss["total"],
         loss["fine"]
@@ -305,7 +307,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     )
     for name, term in loss.items():
         assert torch.isfinite(term)
-        if name != "total":
+        if name in ("fine", "deep", "self_f", "cross_y", "cross_f"):
             w, phase = torch.autograd.grad(
                 term,
                 [
@@ -341,7 +343,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 5 and meta["step"] == 0
+    assert meta["version"] == 6 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -399,6 +401,7 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
         "seeds": runtime.PROBE_SEEDS,
         "tasks": {
             k: {
+                "registration": {"samples": 1},
                 "status": "OK",
                 "val_mean": v,
                 "seeds": runtime.PROBE_SEEDS,
@@ -409,6 +412,7 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
+        "version": 6,
         "passed": True,
         "seed": 73,
         "export_sha": sha(file),
@@ -417,6 +421,7 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
         "signature": runtime.signature(),
         "descriptor": "phys",
         "validation": runtime.validate_card(folder),
+        "partitions": runtime.partitions(),
     }
     save(folder / "preflight.json", report)
     assert runtime.require_gate("phys", 73) == folder
@@ -472,6 +477,7 @@ def test_condition_changes_prediction_without_reencoding_or_target_leakage():
     )
     ent = Entry("phys")
     head = Response("phys")
+    head.operator = ent.operator
     t = batch.cross
     a, b = ent.operator(batch.raw), ent.operator(t.raw)
     q = head.queries(t, batch, a, b)
@@ -534,3 +540,263 @@ def test_validation_mode_uses_no_test_features(monkeypatch, tmp_path):
     monkeypatch.setenv("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     runpy.run_path(str(file), run_name="__main__")
     assert calls == [tmp_path / "ema_0.pt"]
+
+
+def test_physical_mean_local():
+    from pd_here_stage79_v3.model import decode_cross_value, value_loss
+
+    scale = torch.tensor([[300.0, 20.0, 300.0]])
+    torch.testing.assert_close(
+        decode_cross_value(torch.tensor([0.0, 0.5, -0.5]), scale),
+        torch.tensor([300.0, 310.0, 290.0]),
+    )
+
+    def calc(err, w):
+        t = NS(
+            group=torch.zeros(len(err), dtype=torch.long),
+            weight=torch.tensor(w),
+            scale=scale,
+            labels=[("a", "b", 0, "lst")],
+            idx=torch.tensor([[0, 0]]),
+            n_dirs=1,
+            dir_idx=torch.tensor([0]),
+            y=torch.full((len(err),), 300.0),
+        )
+        p = torch.tensor(err, requires_grad=True)
+        m = value_loss(t, p, 1, True)
+        return m, torch.autograd.grad(m["value_local"], p)[0]
+
+    m, g = calc([0.0, 0.4], [0.75, 0.25])
+    assert [
+        float(m[x].detach()) for x in ("value_mean", "value_local", "cross_y")
+    ] == pytest.approx([0.05, 0.1, 0.15])
+    a, x = calc([0.8, 0.8], [0.5, 0.5])
+    b, y = calc([0.7, 0.9], [0.5, 0.5])
+    torch.testing.assert_close(a["value_mean"], b["value_mean"])
+    assert b["value_local"] > a["value_local"] and not torch.equal(x, y)
+    torch.testing.assert_close(
+        m["value_local"], calc([1.0, 1.4], [0.75, 0.25])[0]["value_local"]
+    )
+    assert calc([0.8], [1.0])[0]["value_local"] == 0
+
+
+def test_independent_monitor():
+    base = dict(C2_rank=30, C3_rank=20)
+    a = dict(C2_rank=17, C3_rank=21)
+    b = dict(C2_rank=22, C3_rank=10)
+    for r in (a, b):
+        assert runtime.collapsed([r] * 3, base)
+        assert not runtime.collapsed([r, r, base], base)
+    assert not runtime.collapsed([a, b, a, b], base)
+    assert runtime.collapsed([a, b] + [b, b], base)
+    with pytest.raises(FloatingPointError):
+        runtime.unhealthy(dict(C2_rank=float("nan")), base, 2)
+
+
+def test_clock_metadata_and_lsts():
+    from pd_here_stage79_v3.data import clock
+
+    v = view(thermal())
+    assert clock({}, v)["state"] == "unknown"
+    assert clock(dict(window_days=0), v)["state"] == "instant"
+    assert clock(dict(acq_date="2020-01-01"), v)["conflict"]
+    assert not eligible(
+        dict(payload="x", acq_date="2000-01-01", window_days=None), sensor_row("x")
+    )
+    for k in ("SLSTR_LST", "L8_TIRS", "VIIRS_LST"):
+        a = pack(v, dict(payload=k))
+        b = pack(
+            replace(
+                v,
+                bands=(Band(sensor(None, None, 100), "lst"),),
+                native_bands=ph.natives(v),
+            ),
+            dict(payload=k),
+        )
+        assert torch.equal(a.raw[0], b.raw[0]) and not a.raw[1][..., :6].any()
+        with pytest.raises(ValueError):
+            pack(v, dict(joint_response={"0": [[10, 0, 0, 1, 1]]}))
+    assert torch.equal(
+        pack(replace(v, date=None), {"temporal_samples": [(2, 1)]}).raw[0],
+        pack(v, {"temporal_samples": [(2, 1)]}).raw[0],
+    )
+    assert not torch.equal(
+        pack(v, {"temporal_samples": [(2, 1)]}).raw[0], pack(v).raw[0]
+    )
+
+
+def test_missing_reference_and_identity_fallback(tmp_path):
+    v = view()
+    v.x.fill_(0.1)
+    b = pack(v)
+    ent = Entry("phys")
+    x = ent(b)[0]
+    b.vis[0, 0, 0, 0] = False
+    assert not torch.equal(x, ent(b)[0])
+    b.x[0, 0, 0, 0] = float("nan")
+    assert ent(b)[0].isfinite().all()
+    save(
+        tmp_path / "census.json",
+        dict(
+            vocab=[["X", 0], ["X", 1]],
+            quantities=["reflectance"] * 2,
+            identity_map={ph.registration(v.bands[0]): 0},
+        ),
+    )
+    assert ph.register({}, 0, v.bands[0]) == (-1, "conflict")
+    op = ph.Operator("id")
+    torch.testing.assert_close(op.fallback[0] @ op.ids.weight, op.ids.weight.mean(0))
+    z = torch.randn(2, 128)
+    w = torch.randn_like(z)
+    a = ph.complex_product(z, w, True)
+    b = ph.complex_product(w, z, True)
+    torch.testing.assert_close(a[:, :64], b[:, :64])
+    torch.testing.assert_close(a[:, 64:], -b[:, 64:])
+
+
+def test_split_sentinel(tmp_path, monkeypatch):
+    from pd_here_stage79_v3 import partitions as pp
+    from eo_scorecard import datasets as ds
+
+    monkeypatch.setattr(pp, "DEST", tmp_path)
+    monkeypatch.setattr(pp, "ROOT", tmp_path)
+    monkeypatch.setattr(pp, "RAW", tmp_path / "raw")
+
+    def sentinel(*a, **kw):
+        raise AssertionError("mixed cache")
+
+    monkeypatch.setattr(torch, "load", sentinel)
+    for task in (
+        "mados",
+        "hls",
+        "sen1floods11_s2",
+        "sen1floods11_s1",
+        "chesapeake_naip",
+    ):
+        with pytest.raises(ValueError, match="forbidden"):
+            pp.cache(task, "test")
+        with pytest.raises((FileNotFoundError, ValueError)):
+            pp.dataset(task, ("train", "val"))
+    with pytest.raises(FileNotFoundError):
+        ds.load_sen1floods11_s1(splits=("train", "val"))
+
+
+def test_v6_raw_partition_loader_sentinel(tmp_path, monkeypatch):
+    from pd_here_stage79_v3 import partitions as pp
+    from eo_scorecard import datasets
+    import tifffile
+    import json
+
+    monkeypatch.setattr(pp, "DEST", tmp_path / "out")
+    monkeypatch.setattr(pp, "ROOT", tmp_path)
+    monkeypatch.setattr(pp, "RAW", tmp_path / "raw")
+    root = pp.RAW / "hls_burn_scars/training"
+    root.mkdir(parents=True)
+    index = (
+        tmp_path
+        / "training-runs/pd_here/public_tests_baseline7/hls_official/split.json"
+    )
+    index.parent.mkdir(parents=True)
+    index.write_text(
+        json.dumps({k: [k + "_merged.tif"] for k in ["train", "val", "test"]})
+    )
+    for k in ["train", "val"]:
+        tifffile.imwrite(root / (k + "_merged.tif"), np.ones((8, 8, 6), dtype="f"))
+        tifffile.imwrite(root / (k + ".mask.tif"), np.ones((8, 8), dtype="uint8"))
+    orig = Path.open
+
+    def guard(path, *a, **kw):
+        if (
+            path.name.startswith("test")
+            or "validation" in path.parts
+            or path.name == "hls.pt"
+        ):
+            raise AssertionError(path)
+        return orig(path, *a, **kw)
+
+    monkeypatch.setattr(Path, "open", guard)
+    for _ in range(2):
+        ds = datasets.load_pangaea_official("hls", None, splits=("train", "val"))
+        assert set(ds["splits"]) == {"train", "val"} and ds["splits"]["train"][
+            "x"
+        ].shape == (1, 6, 8, 8)
+    with pytest.raises(AssertionError):
+        (root / "test_merged.tif").read_bytes()
+
+
+def test_roles_and_time_context():
+    from pd_here_stage79_v3.data import canonical
+
+    a = replace(view(), native_bands=tuple((10 + j, 20 + j) for j in range(10)))
+    b = view(thermal())
+    obs = {
+        "a": canonical(sensor_row("S2_MSI")),
+        "b": canonical(sensor_row("SLSTR_LST")),
+    }
+    d = NS(get={"a": a, "b": b}.get, obs=obs)
+    scene1 = bundle(
+        d, [("a", []), ("b", [("a", 160)])], REFERENCES, None, "cpu", True, True
+    )
+    for n in (0, 1, 3):
+        torch.testing.assert_close(scene1.raw[n][0], scene1.cross.raw[n][:, 0])
+    raw = scene1.raw
+    idx = torch.tensor([[0, 0]])
+    assert torch.equal(raw[1][0, 0, -6:-4], torch.tensor([10.0, 20.0]).log())
+    a1 = pack(a).raw
+    a2 = pack(replace(a, date=None)).raw
+    assert torch.equal(a1[0], a2[0])
+    assert not torch.equal(ph.relative(a1, a1, idx), ph.relative(a1, a2, idx))
+    for yr in ("2024-01-01", "2024-02-29", "2024-12-31"):
+        v = replace(a, date=yr)
+        op = ph.Operator("phys")
+        assert torch.equal(op(pack(v).raw), op(a2))
+    kernel, _ = ph.time_response(None, 8, True, (), True)
+    dt = np.linspace(-4, 4, 10001)
+    np.testing.assert_allclose(
+        kernel,
+        np.trapezoid(np.exp(1j * dt[:, None] * ph.OT), dt, axis=0) / 8,
+        atol=1e-6,
+    )
+
+
+def test_exclusion_and_h1_rows(monkeypatch):
+    from pd_here_stage79_v3.data import canonical
+
+    views = {"a": view(), "b": view(thermal()), "c": view(thermal(), date="2023-06-13")}
+    obs = {
+        k: canonical(
+            dict(
+                sensor_row("L8_OLI" if k == "a" else "L8_TIRS", v.date),
+                calibration_ok=True,
+                site_id="s",
+            )
+        )
+        for k, v in views.items()
+    }
+    d = NS(
+        get=views.get,
+        obs=obs,
+        exclude=True,
+        m=dict(
+            B=[],
+            h1=["s"],
+            edges={"s": [("a", y, True, 160, "quantitative") for y in ["b", "c"]]},
+        ),
+    )
+    b = bundle(d, [("a", [("b", 160), ("c", 160)])], REFERENCES, 73, "cpu", True, True)
+    assert b.latent.keys == [("a", "c")] and b.matched == {("a", "c")}
+    d.exclude = False
+    original = ev.bundle
+    monkeypatch.setattr(ev, "bundle", lambda *a: original(*a, device="cpu"))
+    net = NS(encoder=lambda b: (), cross=lambda b: (b.cross.y, None))
+    report = ev.h1(d, net, REFERENCES)
+    assert len(report["metrics"]) == report["edge_count"] == 2
+    assert {r["stratum"] for r in report["records"]} == {"landsat", "seen"}
+    assert {r["dt_days"] for r in report["records"]} == {0, 1}
+
+
+def test_v5_cannot_load(tmp_path):
+    ck = tmp_path / "old.pt"
+    torch.save(dict(format="pd_here_stage79_joint", version=5, stats=REFERENCES), ck)
+    with pytest.raises(ValueError):
+        ev.load_encoder(ck, "cpu", for_inference=True)

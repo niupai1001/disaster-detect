@@ -19,8 +19,8 @@ from pd_here_stage79_v2.model import (
 from timm.models.swin_transformer import checkpoint_filter_fn
 from torch import nn
 
-from .data import ROOT, inverse, transform
-from .physics import Operator, relative
+from .data import ROOT, transform
+from .physics import Operator, relative, fields, complex_product, PAIR
 
 SWIN_PATH = ROOT / "weights/pd_here_s60/swin_base_patch4_window7_224_22k/official.pth"
 SWIN_SHA = "d5e6bcfda4c1d73bc325829745d2fabe1ef1bc9e58f651b2fd0fa9feb56a20f6"
@@ -44,14 +44,21 @@ class Entry(nn.Module):
     def __init__(self, mode):
         super().__init__()
         self.operator = Operator(mode)
-        self.generate = nn.Linear(128, 128 * 17, bias=False)
-        nn.init.orthogonal_(self.generate.weight)
+        self.generate = nn.Linear(128, 128 * 33, bias=False)
+        with torch.no_grad():
+            groups = [
+                nn.init.orthogonal_(torch.empty(128 * n, 128), gain=g).reshape(
+                    128, n, 128
+                )
+                for n, g in ((16, 1.0), (16, 0.25), (1, 0.0625))
+            ]
+            self.generate.weight.copy_(torch.cat(groups, 1).flatten(0, 1))
         self.proj = nn.Linear(128, 128, bias=False)
         nn.init.eye_(self.proj.weight)
         self.norm = nn.LayerNorm(128)
 
     def kernels(self, d):
-        w = self.generate(d).unflatten(-1, (128, 17))
+        w = self.generate(d).unflatten(-1, (128, 33))
         # Centre across OUTPUT filters, never across pixels or input bands.
         # Flat targets and single-band images must retain their DC information.
         return w - w.mean(-2, keepdim=True)
@@ -65,7 +72,10 @@ class Entry(nn.Module):
         valid = q.any(-1)
         # The final column is a generated bias, active only on observed patches.
         # A single uniform band would otherwise lose amplitude under LayerNorm.
-        x = torch.cat((x, valid.unsqueeze(-1).to(x.dtype)), dim=-1)
+        x = torch.cat(
+            (x, (~q & valid[..., None]).to(x.dtype), valid.unsqueeze(-1).to(x.dtype)),
+            dim=-1,
+        )
         # Average the valid, signed channel contributions.
         # No positive gate, band slots, per-band norm, or RGB backprojection.
         if reference:
@@ -148,9 +158,7 @@ class Response(nn.Module):
         super().__init__()
         self.mode = mode
         self.map = nn.ModuleList(nn.Linear(d, 64) for d in (256, 512, 1024))
-        self.pair = nn.Sequential(
-            nn.Linear(128 * 3 + 23, 192), nn.GELU(), nn.Linear(192, 256)
-        )
+        self.pair = nn.Sequential(nn.Linear(PAIR, 192), nn.GELU(), nn.Linear(192, 256))
         self.target = nn.Linear(128, 256)
         self.local = nn.Sequential(nn.Linear(320, 128), nn.GELU(), nn.Linear(128, 1))
 
@@ -159,14 +167,16 @@ class Response(nn.Module):
         a = src[i]
         # Directional correlation in the joint Fourier coordinates. Swapping
         # source and target conjugates the relative phase (imaginary part).
-        x, y = b.raw[0][i].chunk(2, -1)
-        p, r = t.raw[0].chunk(2, -1)
-        relation = torch.cat((p * x + r * y, r * x - p * y), dim=-1)
-        if self.mode == "id":
-            relation = dst - a
+        op = self.operator
+        u = op.coordinates(b.raw)[i]
+        z = op.coordinates(t.raw)
+        relation = complex_product(z, u, True)
+        ca = fields(b.raw)[2][i]
+        cb = fields(t.raw)[2].expand_as(ca)
         v, l = self.pair(
             torch.cat(
-                (a, dst.expand_as(a), relation, relative(b.raw, t.raw, t.idx)), dim=-1
+                (a, dst.expand_as(a), relation, ca, cb, relative(b.raw, t.raw, t.idx)),
+                dim=-1,
             )
         ).chunk(2, -1)
         q = pool(v, l, b.vis.any((1, 3))[i])
@@ -192,15 +202,40 @@ class CrossLatentHead(nn.Module):
         return self.predict(torch.cat((src, condition), -1))
 
 
-def value_loss(t, y, bs):
-    # Aggregate the measured signal in physical units first. Use the same
-    # invertible calibration as the masked targets, not per-pair fitted scales.
-    target = transform(t.y, *t.scale[t.group].T)
-    per_band = means(t, F.smooth_l1_loss(y, target, beta=0.1, reduction="none"))
-    valid = torch.ones_like(per_band, dtype=torch.bool)
-    return (
-        equal_source(t, per_band, valid, bs) * len({a for a, _, _, _ in t.labels}) / bs
-    )
+def cross_scale(scale):
+    r, s, o = scale.unbind(-1)
+    return (s.square() + (r - o).square()).sqrt()
+
+
+def decode_cross_value(x, scale):
+    return scale[..., 0] + cross_scale(scale) * x
+
+
+def value_loss(t, y, bs, details=False):
+    scale = t.scale[t.group]
+    e = (decode_cross_value(y, scale) - t.y) / cross_scale(scale)
+    avg = means(t, e)
+    rho = lambda x: F.smooth_l1_loss(x, torch.zeros_like(x), beta=0.1, reduction="none")
+    count = sum_by((t.weight > 0).float(), t.group, len(avg))
+    mass = sum_by(t.weight, t.group, len(avg))
+    eff = mass.square() / sum_by(t.weight.square(), t.group, len(avg)).clamp_min(1e-15)
+
+    def reduce(x):
+        return equal_source(t, x, mass > 0, bs) * t.idx[:, 0].unique().numel() / bs
+
+    mean = reduce(rho(avg))
+    local = reduce(means(t, rho(e - avg[t.group])) * (count >= 2))
+    if details:
+        return dict(
+            cross_y=mean + local,
+            value_mean=mean,
+            value_local=local,
+            value_groups=(mass > 0).sum(),
+            single_cell=(count == 1).float().mean(),
+            area=mass.sum(),
+            effective_cells=eff.mean(),
+        )
+    return mean + local
 
 
 class Model(nn.Module):
@@ -210,6 +245,7 @@ class Model(nn.Module):
         self.teacher = deepcopy(self.encoder).requires_grad_(False).eval()
         self.readout = PhysicalReadout()
         self.response = Response(input_mode)
+        object.__setattr__(self.response, "operator", self.encoder.entry.operator)
         self.recon = nn.ModuleList(nn.Linear(128, 16 * 257) for _ in range(2))
         self.self_head = nn.ModuleList(
             nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d), nn.GELU(), nn.Linear(d, d))
@@ -225,14 +261,14 @@ class Model(nn.Module):
     def cross(self, b, levels, desc):
         t = b.cross
         y, q = self.response(t, b, levels, desc, self.encoder.entry.operator(t.raw))
-        return inverse(y, *t.scale[t.group].T), q
+        return decode_cross_value(y, t.scale[t.group]), q
 
     def latent(self, b, levels, desc, accel, bs):
         from types import SimpleNamespace
 
         lat = b.latent
         target = lat.dst_scene
-        valid = target.qa.any((1, 3))
+        valid = lat.registered
         row, col = valid.nonzero(as_tuple=True)
         raw = tuple(
             x[row] if j == 2 else x[row, col][:, None] for j, x in enumerate(target.raw)
@@ -241,11 +277,17 @@ class Model(nn.Module):
         q = self.response.queries(temp, b, desc, self.encoder.entry.operator(raw))
         n = len(lat.src)
         tok, _ = self.teacher.tokens(lat.dst_scene, True)
-        teacher = (
-            accel.teacher_backbone_chunked(tok, chunk=bs)
-            if accel
-            else self.teacher.backbone_forward(tok)
-        )
+        # Identical BF16 GEMM shapes for eager and graph, including the final partial chunk.
+        pieces = []
+        for chunk in tok.split(bs):
+            padded = F.pad(chunk, (0, 0, 0, 0, 0, 0, 0, bs - len(chunk)))
+            output = (
+                accel.teacher_backbone(padded)
+                if accel
+                else self.teacher.backbone_forward(padded)
+            )
+            pieces.append([x[: len(chunk)] for x in output])
+        teacher = [torch.cat(parts) for parts in zip(*pieces)]
         v, l = self.response.target(q).chunk(2, -1)
         ok = torch.arange(n, device=q.device)[:, None] == row
         cond = pool(v[None], l[None], ok)
@@ -333,7 +375,7 @@ class Model(nn.Module):
             pred, _ = self.response(
                 t, b, levels, desc, self.encoder.entry.operator(t.raw)
             )
-            losses["cross_y"] = value_loss(t, pred, len(b.x))
+            losses.update(value_loss(t, pred, len(b.x), True))
             total = total + cf * losses["cross_y"]
         if cf and sf and getattr(b, "latent", None) is not None:
             losses["cross_f"] = self.latent(b, levels, desc, accel, len(b.x))

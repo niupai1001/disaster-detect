@@ -4,12 +4,16 @@ from pathlib import Path
 from .batch import allrows, frozen
 from .data import DEST, OUT, ROOT, Inputs, matched, save, sha, visible
 from .geometry import days, eligible, latent, stratum
-from .physics import identity_map, registration
+from .physics import identity_map, registration, channel_index
 from .physics import vocab as vocabulary
 
 
 def lock():
     paths = [
+        *[
+            Path(__file__).with_name(k + ".py")
+            for k in ("census", "physics", "geometry", "data", "batch", "statistics79")
+        ],
         DEST / "availability.json",
         OUT / "manifest.json",
         *sorted(Path(__file__).parent.with_name("pd_here_stage79_v2").glob("*.py")),
@@ -31,6 +35,8 @@ def census():
     ledger = defaultdict(Counter)
     sites = defaultdict(set)
     vocab = set()
+    qty = {}
+    curves = {}
     counts = Counter()
     coverage = defaultdict(Counter)
     for s in m["train"]:
@@ -45,7 +51,16 @@ def census():
                 )
                 cov["joint_nodes"] += int(bool(d.obs[i].get("joint_response")))
                 for j, band in enumerate(v.bands):
+                    j = channel_index(d.obs[i], j, len(v.bands))
                     p = band.physics
+                    qty[d.obs[i]["payload"], j] = band.quantity
+                    if (
+                        p.srf.samples
+                        and p.srf.status == "observed"
+                        and band.quantity not in ("lst", "gamma0", "sigma0")
+                    ):
+                        if p not in curves:
+                            curves[p] = audit_curve(p)
                     cov["bands"] += 1
                     cov["measured_srf"] += int(
                         bool(p.srf.samples)
@@ -58,7 +73,7 @@ def census():
                         bool(p.psf.samples) and p.psf.status == "observed"
                     )
                     registration_keys[registration(band)].add((d.obs[i]["payload"], j))
-                vocab.update((d.obs[i]["payload"], j) for j in range(len(v.bands)))
+                    vocab.add((d.obs[i]["payload"], j))
         for i, j, g in m["eligible"][s]:
             x, y = d.obs[i], d.obs[j]
             assert stratum(x, y) != "held"
@@ -67,7 +82,7 @@ def census():
                 sites["legal"].add(s)
                 if (
                     abs(days(x, y)) <= 7
-                    and max(x["window_days"] or 0, y["window_days"] or 0) <= 7
+                    and max(x["window_days"], y["window_days"]) <= 7
                 ):
                     counts["near"] += 1
                     counts["near_landsat"] += stratum(x, y) == "landsat"
@@ -107,13 +122,78 @@ def census():
     print(counts, ledger["all"], flush=True)
     index = {k: i + 1 for i, k in enumerate(sorted(vocab))}
     mapping = {
-        k: index[next(iter(v))] for k, v in registration_keys.items() if len(v) == 1
+        k: index[next(iter(v))] if len(v) == 1 else 0
+        for k, v in registration_keys.items()
     }
     vocabulary.cache_clear()
     identity_map.cache_clear()
+    old = {
+        (a, b)
+        for s in m["train"]
+        for a, b, g in d.old[s]
+        if eligible(
+            dict(d.original[a], _clock=d.original[a]),
+            dict(d.original[b], _clock=d.original[b]),
+        )
+    }
+    new = {(a, b) for s in m["train"] for a, b, g in m["eligible"][s]}
+    from .geometry import lineage
+
+    sampled = Counter()
+    for src, dst in old - new:
+        counts["lost/" + d.obs[src]["payload"] + "->" + d.obs[dst]["payload"]] += 1
+    d.exclude = False
+    base = list(allrows(d, bad, 0))
+    d.exclude = True
+    for (a, e), (b, f) in zip(base, allrows(d, bad, 0), strict=True):
+        assert a == b and all(stratum(d.obs[a], d.obs[j]) != "landsat" for j, g in f)
+        sampled["sources"] += 1
+        sampled["before"] += len(e)
+        sampled["after"] += len(f)
+        sampled["substitutes"] += len(set(f) - set(e))
+        sampled["lost_all"] += int(bool(e) and not f)
+        for j, g in e:
+            sampled[lineage(d.obs[a], d.obs[j])] += 1
+    changes = dict(
+        exclusion_epoch0=sampled,
+        original=sum(map(len, d.old.values())),
+        raw_candidates=sum(len(m["edges"].get(s, [])) for s in m["train"]),
+        removal_reasons=Counter(
+            (
+                "conflict"
+                if any(d.obs[i]["_clock"]["conflict"] for i in (a, b))
+                else "time_support"
+            )
+            for a, b in old - new
+        ),
+        old=len(old),
+        new=len(new),
+        added=sorted(new - old),
+        removed=sorted(old - new),
+        conflicts={i: o["_clock"] for i, o in d.obs.items() if o["_clock"]["conflict"]},
+        lineage=Counter(lineage(d.obs[a], d.obs[b]) for a, b in new),
+        strata_changes=[
+            (a, b)
+            for a, b in new & old
+            if stratum(d.original[a], d.original[b]) != stratum(d.obs[a], d.obs[b])
+        ],
+    )
+    save(
+        DEST / "index.json",
+        dict(
+            version=6,
+            eligible=m["eligible"],
+            changes=changes,
+            clock={i: o["_clock"] for i, o in d.obs.items()},
+        ),
+    )
     save(
         DEST / "census.json",
         {
+            "version": 6,
+            "curves": list(curves.values()),
+            "quantities": [qty[k] for k in sorted(vocab)],
+            "index": sha(DEST / "index.json"),
             "identity_map": mapping,
             "lock": lock(),
             "geometry": sha(Path(__file__).with_name("geometry.py")),
@@ -125,5 +205,60 @@ def census():
             "vocab": sorted(vocab),
             "seed": 0,
             "updates": 0,
+        },
+    )
+
+
+def audit_curve(p):
+    import numpy as np
+    from .physics import UNITS, OMEGA, spectrum
+
+    a = np.array(p.srf.samples, float)
+    x = a[:, 0] * UNITS[p.srf.unit]
+    wt = np.maximum(0, a[:, 2]) * a[:, 3]
+    wt /= wt.sum()
+    z, _ = spectrum(p)
+    enriched = None
+    if (
+        len(x) > 1
+        and np.all(np.diff(x) > 0)
+        and np.allclose(np.diff(x), np.diff(x)[0])
+        and np.ptp(a[:, 3]) < 1e-9
+    ):
+        # Numerical sensitivity only: subdivide the tabulated response linearly.
+        grid = np.linspace(x[0], x[-1], (len(x) - 1) * 4 + 1)
+        r = np.interp(grid, x, np.maximum(0, a[:, 2]))
+        r[[0, -1]] *= 0.5
+        ref = (r / r.sum()) @ np.exp(1j * np.outer(np.log(grid), OMEGA))
+        enriched = float(abs(z - ref).max())
+    return dict(
+        refined_linear_gap=enriched,
+        provenance=p.srf.source,
+        rule="discrete masses; uniform grid 4x linear sensitivity only",
+        source=str(p.srf.status),
+        nodes=len(x),
+        max_gap_um=float(np.max(np.abs(np.diff(x)), initial=0)),
+        max_phase=float(np.max(np.abs(np.diff(np.log(x))), initial=0) * 512),
+        modulus=[float(abs(t).mean()) for t in np.array_split(z, 4)],
+        center_gap=float(
+            abs(
+                z
+                - np.exp(
+                    1j * OMEGA * np.log(p.center.summary[0] * UNITS[p.center.unit])
+                )
+            ).mean()
+        )
+        if p.center.summary
+        else None,
+        discrete_error=float(
+            abs(z - wt @ np.exp(1j * np.outer(np.log(x), OMEGA))).max()
+        ),
+        reference={
+            str(k): float(
+                abs(
+                    wt @ np.exp(1j * np.outer(np.log(x), np.geomspace(1, k, 64)))
+                ).mean()
+            )
+            for k in (32, 64, 512)
         },
     )

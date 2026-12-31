@@ -47,13 +47,6 @@ KXY = (2 * np.pi / np.geomspace(1.0, 65536.0, N)[(19 * _j) % N])[:, None] * np.s
 )
 OT = 2 * np.pi / np.geomspace(4.0, 365.2425 * 64, N)[(37 * _j) % N]
 OT[::8] = 2 * np.pi / 365.2425
-WINDOW_RATE = np.geomspace(0.125, 8, N)[(31 * _j + 7) % N] * np.cos(_az + 7)
-LOG_SCALE = np.stack(
-    [
-        np.geomspace(0.125, 8, N)[(h * _j + o) % N] * np.cos(_az + o)
-        for h, o in ((7, 1), (11, 2), (13, 3), (17, 4), (23, 5), (29, 6))
-    ]
-)
 EPOCH = date(2000, 1, 1)
 CONTEXT = 6 + 6 + 15 + 12 + len(PRODUCTS) + 8 + 2
 # Context fields: spectral support, spatial availability, geometry, Stokes,
@@ -158,32 +151,39 @@ def spatial(p, pitch, native, reported):
 def time_response(stamp, window, known_window, samples, uniform):
     d = date.fromisoformat(stamp[:10]) if stamp else None
     days = (d - EPOCH).days if d else 0
-    window = float(window or 0.0)
+    window = float(window) if window is not None else 0.0
     if window < 0 or not np.isfinite(window):
         raise ValueError("Invalid acquisition window")
     kernel = np.ones(N, complex)
     if samples:
         # Nodes are (day offset from the supplied reference date, mass).
         a = np.asarray(samples, float)
-        if d is None or a.ndim != 2 or a.shape[1] != 2 or not np.isfinite(a).all():
+        if a.ndim != 2 or a.shape[1] != 2 or not np.isfinite(a).all():
             raise ValueError("Invalid time response")
         kernel = expectation(a[:, :1] * OT, a[:, 1])
     elif uniform and window:
         # A boxcar integral is valid ONLY for a declared uniform centred average.
-        if d is None:
-            raise ValueError("Missing reference date for average")
+
         kernel = np.sinc(OT * window / (2 * np.pi))
     # The window length is recorded even if actual weights are unknown.
-    phase = days * OT + math.log1p(window) * WINDOW_RATE
-    fields = (
-        days / 365.2425,
+    angle = (
+        2
+        * math.pi
+        * (d.timetuple().tm_yday - 1)
+        / (date(d.year, 12, 31).timetuple().tm_yday)
+        if d
+        else 0.0
+    )
+    return kernel, (
+        days,
         float(d is not None),
         math.log1p(window),
         float(known_window),
         float(bool(samples)),
         float(uniform),
+        math.sin(angle),
+        math.cos(angle) if d else 0.0,
     )
-    return kernel * np.exp(1j * phase), fields
 
 
 def joint_response(nodes):
@@ -201,22 +201,47 @@ def joint_response(nodes):
     )
 
 
-def feature(b, pitch, native, meta, temporal_moment, joint=None):
+def natives(v):
+    out = []
+    for j, b in enumerate(v.bands):
+        a = b.physics.gsd
+        xy = (
+            pair(v.native_bands[j])
+            if v.native_bands
+            else (
+                tuple(t * LENGTH[a.unit] for t in pair(a.summary))
+                if a.summary
+                else pair(v.native)
+            )
+        )
+        out.append(tuple(positive(float(x)) for x in xy))
+    return tuple(out)
+
+
+def feature(b, pitch, native, meta, time, joint=None, identity=False):
     p = b.physics
-    u = b.quantity
-    active = b.tx_pol is not None or u in ("sigma0", "gamma0")
-    spectral, info = spectrum(p, not active and u != "lst")
+    active = b.tx_pol is not None or b.quantity in ("gamma0", "sigma0")
+    if identity or b.quantity == "lst":
+        spectral, info = np.ones(N, complex), (0.0,) * 6
+    else:
+        spectral, info = spectrum(p, not active)
     width = meta.get("psf_xy_m")
     psf, logs, flags, observed = spatial(
         p,
         tuple(pair(pitch)),
-        tuple(pair(native)),
+        tuple(native),
         None if width is None else tuple(pair(width)),
     )
     if joint is not None:
-        spectral = joint_response(joint)
-        psf = 1.0
-    z = spectral * psf * temporal_moment * np.exp(1j * (logs @ LOG_SCALE))
+        if b.quantity == "lst":
+            raise ValueError("LST has no wavelength nodes")
+        if identity:
+            a = np.asarray(joint, float)
+            z = expectation(a[:, 1:3] @ KXY.T + a[:, 3:4] * OT, a[:, 4])
+        else:
+            z = joint_response(joint)
+    else:
+        z = spectral * psf * time
     geometry = []
     for key in ANGLES:
         v = meta.get(key)
@@ -224,22 +249,20 @@ def feature(b, pitch, native, meta, temporal_moment, joint=None):
         geometry.extend(
             (math.sin(a), math.cos(a) if v is not None else 0.0, v is not None)
         )
-    ex = meta.get("excitation")
-    det = meta.get("detector")
+    ex, det = meta.get("excitation"), meta.get("detector")
     ctx = (
         *info,
         *flags,
         *geometry,
-        *stokes(b.tx_pol),
-        *stokes(b.rx_pol),
-        *(u == k for k in PRODUCTS),
+        *((0.0,) * 12 if identity else (*stokes(b.tx_pol), *stokes(b.rx_pol))),
+        *(b.quantity == k for k in PRODUCTS),
         *(ex == k for k in ("active", "thermal", "solar", None)),
         *(det == k for k in ("power", "intensity", "complex", None)),
         joint is not None,
         observed,
     )
     if len(ctx) != CONTEXT or not np.isfinite(ctx).all():
-        raise ValueError("Invalid observation metadata")
+        raise ValueError("Invalid fields")
     return np.r_[z.real, z.imag], (*ctx, *logs)
 
 
@@ -251,7 +274,7 @@ def vocab():
 def registration(b):
     """Exact channel registration for the ID control only, never a similarity rule."""
     a = b.physics.center
-    um = round(a.summary[0] * UNITS[a.unit], 7) if a.summary else None
+    um = a.summary[0] * UNITS[a.unit] if a.summary and b.quantity != "lst" else None
     return repr((b.quantity, um, b.tx_pol, b.rx_pol))
 
 
@@ -260,82 +283,165 @@ def identity_map():
     return read(DEST / "census.json")["identity_map"]
 
 
+def channel_index(meta, j, count):
+    if meta.get("band_indices") is not None:
+        return meta["band_indices"][j]
+    # Archive S2 four-band order B02,B03,B04,B08. Index in the full ten-band training layout.
+    if (
+        meta.get("payload") == "S2_MSI"
+        and count == 4
+        and meta.get("obs_id", "").startswith("o_s2:")
+    ):
+        return (0, 1, 2, 6)[j]
+    return j
+
+
 def physical(views, metadata, device, *, identity=False):
     n = len(views)
     w = max(len(v.bands) for v in views)
     z = np.zeros((n, w, 2 * N), "f")
     m = np.zeros((n, w, CONTEXT + 6), "f")
-    t = np.zeros((n, 6), "f")
+    t = np.zeros((n, 10), "f")
     ids = np.zeros((n, w), np.int64)
     for i, (v, meta) in enumerate(zip(views, metadata, strict=True)):
         samples = tuple(tuple(row) for row in (meta.get("temporal_samples") or ()))
         uniform = meta.get("temporal_response") == "uniform_centered"
-        window = meta.get("window_days")
-        window = v.window if window is None else window
+        from .data import clock
+
+        c = clock(meta, v)
+        window = c["window_days"]
         if uniform and (samples or not window):
             raise ValueError(
                 "Supply either explicit acquisition weights or a positive uniform window"
             )
-        time, t[i] = time_response(
-            v.date,
+        time, fields = time_response(
+            c["acq_date"],
             window,
-            meta.get("window_days") is not None or bool(v.window),
+            window is not None,
             samples,
             uniform,
         )
-        native = v.band_native_m
-        # A supplied per-band footprint overrides nominal platform values. Retain
-        # anisotropy where the View only exposes a legacy scalar fallback.
-        if not v.native_bands:
-            native = tuple(
-                b.physics.gsd.summary or n for b, n in zip(v.bands, native, strict=True)
-            )
+        t[i] = (*fields, c["state"] == "instant", c["state"] == "unknown_composite")
+        native = (meta["_native"],) if "_native" in meta else natives(v)
         joint = meta.get("joint_response") or {}
         for j, b in enumerate(v.bands):
-            band = meta.get("_band", j)
+            band = channel_index(
+                meta, meta.get("_band", j), meta.get("_count", len(v.bands))
+            )
             nodes = joint.get(str(band), joint.get(band))
             if nodes is not None and (samples or uniform):
                 raise ValueError("Duplicate time response for joint nodes")
-            z[i, j], m[i, j] = feature(b, v.pitch, native[j], meta, time, nodes)
+            z[i, j], m[i, j] = feature(
+                b, v.pitch, native[j], meta, time, nodes, identity
+            )
             # Identity is carried only for the ID control. The physical path never uses it.
             if identity:
-                if meta.get("payload"):
-                    ids[i, j] = vocab().get((meta["payload"], band), 0)
-                else:
-                    ids[i, j] = identity_map().get(registration(b), 0)
+                ids[i, j] = register(meta, band, b)[0]
     return tuple(torch.from_numpy(a).to(device) for a in (z, m, t, ids))
 
 
-class Operator(nn.Module):
-    """A single complex moment vector; context rotates instead of diluting differences."""
+def register(meta, band, b):
+    if meta.get("payload"):
+        k = vocab().get((meta["payload"], band))
+        state = "unknown"
+    else:
+        k = (
+            identity_map().get(registration(b))
+            if b.physics.center.summary and b.quantity != "lst"
+            else None
+        )
+        state = (
+            "conflict"
+            if k == 0
+            else ("missing" if not b.physics.center.summary else "unknown")
+        )
+    return (
+        (k, "unique")
+        if k
+        else (
+            -(PRODUCTS.index(b.quantity) + 1)
+            if b.quantity in PRODUCTS
+            else -len(PRODUCTS) - 1,
+            state,
+        )
+    )
 
+
+def complex_product(z, w, conjugate=False):
+    a, b = z.chunk(2, -1)
+    x, y = w.chunk(2, -1)
+    if conjugate:
+        y = -y
+    return torch.cat([a * x - b * y, b * x + a * y], -1)
+
+
+SUPPORT = 5
+STATE = CONTEXT - 15 - 1 + SUPPORT
+CALENDAR = 4
+AUX = CALENDAR + 15 + STATE
+REL = 2 * (2 + 6) + len(ANGLES) * 3
+PAIR = 6 * N + 2 * AUX + REL
+
+
+def fields(raw):
+    _, m, t, _ = raw
+    geom = m[..., GEOM]
+    date = torch.stack([torch.asinh(t[:, 0] / 365.2425), t[:, 1], t[:, 6], t[:, 7]], -1)
+    support = t[:, [3, 4, 5, 8, 9]][:, None].expand(-1, m.size(1), -1)
+    state = torch.cat([m[..., :1], m[..., 2:12], m[..., 27:CONTEXT], support], -1)
+    scales = torch.cat(
+        [m[..., -6:], m[..., 1:2], t[:, None, 2:3].expand(-1, m.size(1), -1)], -1
+    )
+    return (
+        state,
+        scales,
+        torch.cat([state, geom, date[:, None].expand(-1, m.size(1), -1)], -1),
+    )
+
+
+class Operator(nn.Module):
     def __init__(self, mode):
         super().__init__()
         self.mode = mode
         if mode == "id":
-            # Do not move the random stream for the rest of the paired model.
             with torch.random.fork_rng(devices=[]):
-                self.ids = nn.Embedding(len(vocab()) + 1, 2 * N)
+                self.ids = nn.Embedding(len(vocab()), 2 * N)
                 nn.init.normal_(self.ids.weight, std=2**-0.5)
+            quantities = read(DEST / "census.json").get(
+                "quantities", [""] * len(vocab())
+            )
+            rows = torch.tensor(
+                [[q == name for q in quantities] for name in (*PRODUCTS, None)],
+                dtype=torch.float,
+            )
+            rows[rows.sum(1) == 0] = 1
+            self.register_buffer("fallback", rows / rows.sum(1, True))
         elif mode != "phys":
             raise ValueError(mode)
-        self.phase = nn.Linear(CONTEXT + 6 + 6, N, bias=False)
+        self.phase = nn.Linear(STATE + 1, N, bias=False)
+        self.scale = nn.Linear(8, N, bias=False)
         self.mix = nn.Linear(2 * N, 2 * N, bias=False)
         nn.init.orthogonal_(self.mix.weight)
 
-    def forward(self, raw):
+    def coordinates(self, raw):
         z, m, t, idx = raw
         if self.mode == "id":
-            z = self.ids(idx.long())
-            # Retain unit, space and time controls, not measured band identity.
-            m = m.clone()
-            m[..., :6] = 0
-            m[..., 27:39] = 0
-        phase = self.phase(torch.cat((m, t[:, None].expand(-1, m.size(1), -1)), dim=-1))
-        a, b = z.chunk(2, -1)
-        c, s = phase.cos(), phase.sin()
-        d = torch.cat((a * c - b * s, a * s + b * c), -1)
-        return self.mix(d)
+            table = torch.cat([self.ids.weight, self.fallback @ self.ids.weight])
+            z = complex_product(
+                z, table[torch.where(idx > 0, idx - 1, len(self.ids.weight) - idx - 1)]
+            )
+        energy = z.square().sum(-1, True)
+        state, scale, _ = fields(raw)
+        phi = (
+            self.phase(torch.cat([state, energy / N], -1))
+            + math.pi / 8 * self.scale(scale).tanh()
+        )
+        return complex_product(
+            z * ((N + 1) / (1 + energy)).sqrt(), torch.cat([phi.cos(), phi.sin()], -1)
+        )
+
+    def forward(self, raw):
+        return self.mix(self.coordinates(raw))
 
 
 def relative(src, dst, idx):
@@ -343,19 +449,25 @@ def relative(src, dst, idx):
     _, b, u, _ = dst
     i = idx[:, 0]
     a, t = a[i], t[i]
-    dt = (u[:, 0] - t[:, 0]) * u[:, 1] * t[:, 1]
-    dw = (u[:, 2] - t[:, 2]) * u[:, 3] * t[:, 3]
-    scales = (b[..., -6:] - a[..., -6:]) * a[..., 6:12] * b[..., 6:12]
-    angles = a[..., GEOM].unflatten(-1, (5, 3))
-    target = b[..., GEOM].unflatten(-1, (5, 3))
-    x, y, k = angles.unbind(-1)
-    p, q, h = target.unbind(-1)
+    dt = u[:, 1] * t[:, 1]
+    dw = u[:, 3] * t[:, 3]
+    active = a[..., 6:12] * b[..., 6:12]
+
+    def expand(x):
+        return x[:, None, None].expand(-1, a.size(1), 1)
+
+    x, y, k = a[..., GEOM].unflatten(-1, (len(ANGLES), 3)).unbind(-1)
+    p, q, h = b[..., GEOM].unflatten(-1, (len(ANGLES), 3)).unbind(-1)
     geo = torch.stack(((p * y - q * x) * k * h, (p * x + q * y) * k * h, k * h), -1)
     return torch.cat(
-        (
-            torch.stack((dt, dw), -1)[:, None].expand(-1, a.size(1), -1),
-            scales,
+        [
+            expand(torch.asinh(u[:, 0] - t[:, 0]) * dt),
+            expand((u[:, 2] - t[:, 2]) * dw),
+            (b[..., -6:] - a[..., -6:]) * active,
+            expand(dt),
+            expand(dw),
+            active,
             geo.flatten(-2),
-        ),
+        ],
         -1,
     )

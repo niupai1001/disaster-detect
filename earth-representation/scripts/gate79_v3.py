@@ -1,4 +1,4 @@
-"""Stage 79 joint descriptor. Census, then immutable step-zero checks."""
+"""Stage 79 joint descriptor v6. Census, then immutable step-zero checks."""
 
 import argparse
 import os

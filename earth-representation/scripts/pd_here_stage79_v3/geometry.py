@@ -7,6 +7,9 @@ from pd_here_stage79_v2.split_rules import protected
 
 
 def days(x, y):
+    from .data import clock
+
+    x, y = clock(x), clock(y)
     if not x["acq_date"] or not y["acq_date"]:
         return None
     return (
@@ -27,7 +30,12 @@ def eligible(x, y, exclude=False):
     dt = days(x, y)
     if dt is None:
         return False
-    w = max(x["window_days"] or 0, y["window_days"] or 0)
+    from .data import clock
+
+    windows = [clock(a)["window_days"] for a in (x, y)]
+    if None in windows:
+        return False
+    w = max(windows)
     k = stratum(x, y)
     return (
         k != "held"
@@ -105,3 +113,26 @@ def latent(a, b, vis):
                 (torch.long, torch.float, torch.long, torch.long, torch.float),
             )
         )
+
+
+def evaluate(x, y):
+    from .data import clock
+
+    return days(x, y) is not None and all(
+        clock(o)["window_days"] is not None for o in (x, y)
+    )
+
+
+def lineage(x, y):
+    if {x["payload"], y["payload"]} in ({"L8_OLI", "L8_TIRS"}, {"L9_OLI2", "L9_TIRS2"}):
+        return (
+            "cross_day"
+            if days(x, y) != 0
+            else (
+                "same_product"
+                if x.get("parent_product")
+                and x["parent_product"] == y.get("parent_product")
+                else "same_day_proxy"
+            )
+        )
+    return "other"

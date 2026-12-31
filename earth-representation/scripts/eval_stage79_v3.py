@@ -442,6 +442,26 @@ if __name__ == "__main__":
         if not any(a == "--seeds" or a.startswith("--seeds=") for a in sys.argv):
             sys.argv.extend(["--seeds", "73"])
         ro._try_pin_gpu = _safe_try_pin_gpu
+
+        # Preserve trusted product provenance across official feature extraction.
+        class Layout(tuple):
+            pass
+
+        def register_task(loader, task=None):
+            def wrapped(*a, **kw):
+                ds = loader(*a, **kw)
+                if ds.get("status") == "READY":
+                    bands = Layout(ds["bands"])
+                    bands.task = task or a[0]
+                    ds["bands"] = bands
+                return ds
+
+            return wrapped
+
+        card.load_pangaea_official = register_task(card.load_pangaea_official)
+        card.load_sen1floods11_s1 = register_task(
+            card.load_sen1floods11_s1, "sen1floods11_s1"
+        )
         card.FrozenEncoderAdapter = ev.ScoreAdapter
         card.extract_pyramid_native = ev.extract_scorecard
         card.train_eval_linear_readout = safe_paired_readout
@@ -465,6 +485,8 @@ if __name__ == "__main__":
                 folder / "resume.pt", map_location="cpu", weights_only=True, mmap=True
             )
             assert ck["signature"] == signature()
+            if ck["config"]["pair_mode"] == "u":
+                raise ValueError("No trained cross head")
             net = Model(False, ck["config"]["desc_mode"])
             d.use_ids = ck["config"]["desc_mode"] == "id"
             net.load_state_dict(ck["net"])

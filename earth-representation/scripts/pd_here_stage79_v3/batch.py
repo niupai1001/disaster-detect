@@ -21,7 +21,7 @@ from .data import (
     visible,
 )
 from .geometry import eligible, latent
-from .physics import physical
+from .physics import physical, natives
 
 
 def scene(views, masks, metadata, stats, device, *, identity=False):
@@ -72,6 +72,7 @@ def transfer(b, device="cuda"):
     _transfer_scene(b, device)
     t = b.cross
     if t is not None:
+        t.cell_ids = t.cell_ids.to(device)
         t.idx = t.idx.to(device, non_blocking=True)
         t.source = t.source.to(device, non_blocking=True)
         t.group = t.group.to(device, non_blocking=True)
@@ -87,6 +88,7 @@ def transfer(b, device="cuda"):
     if lat is not None:
         _transfer_scene(lat.dst_scene, device)
         lat.src = lat.src.to(device)
+        lat.registered = lat.registered.to(device)
         lat.maps = [tuple(x.to(device) for x in row) for row in lat.maps]
     return b
 
@@ -110,6 +112,7 @@ def bundle(d, rows, stats, seed=0, device="cuda", cross=True, cross_latent=False
     metadata = []
     index = []
     mappings = [[] for _ in range(3)]
+    cell_ids = []
     masses = []
     values = []
     offset = 0
@@ -121,6 +124,20 @@ def bundle(d, rows, stats, seed=0, device="cuda", cross=True, cross_latent=False
     latent_rows = []
     for i, (a, edges) in enumerate(rows):
         for dest, g in edges:
+            if seed is not None:
+                from .geometry import protected
+
+                x, y = d.obs[a], d.obs[dest]
+                if (
+                    protected(x["payload"], y["payload"])
+                    or getattr(d, "exclude", False)
+                    and not eligible(x, y, True)
+                ):
+                    continue
+                if hasattr(d, "original") and (dest, g) not in {
+                    (b0, k) for a0, b0, k in d.m["eligible"][x["site_id"]] if a0 == a
+                }:
+                    raise ValueError("Unregistered training pair")
             v = d.get(dest)
             b.loaded.add((a, dest))
             v_scales = None
@@ -145,13 +162,18 @@ def bundle(d, rows, stats, seed=0, device="cuda", cross=True, cross_latent=False
                 index.append(torch.full((c.size,), len(groups), dtype=torch.long))
                 groups.append([i, j])
                 labels.append((a, dest, j, v.unit))
-                did = dir_keys.setdefault((a, dest), len(dir_keys))
+                did = dir_keys.setdefault((i, dest), len(dir_keys))
                 dir_ix.append(did)
                 scales.append(v_scales[j])
-                targets.append(
-                    replace(v, bands=(v.bands[j],), native_bands=(v.band_native_m[j],))
+                targets.append(replace(v, bands=(v.bands[j],), native_bands=()))
+                metadata.append(
+                    dict(v_meta, _band=j, _count=len(v.bands), _native=natives(v)[j])
                 )
-                metadata.append(dict(v_meta, _band=j))
+                cell_ids.append(
+                    torch.nonzero(
+                        c.remap.diff(prepend=c.remap.new_tensor([-1]))
+                    ).flatten()
+                )
                 masses.append(c.weight)
                 values.append(y)
 
@@ -187,6 +209,10 @@ def bundle(d, rows, stats, seed=0, device="cuda", cross=True, cross_latent=False
                 device,
                 identity=identity,
             ),
+            registered=torch.arange(max(len(v.bands) for v in views_z), device=device)[
+                None
+            ]
+            < torch.tensor([len(v.bands) for v in views_z], device=device)[:, None],
             maps=maps,
             src=torch.tensor([r[0] for r in latent_rows], device=device),
             keys=[(rows[ii][0], dest) for ii, dest, _, _ in latent_rows],
@@ -200,6 +226,7 @@ def bundle(d, rows, stats, seed=0, device="cuda", cross=True, cross_latent=False
             source=cat(owner),
             group=cat(index),
             weight=cat(masses),
+            cell_ids=cat(cell_ids),
             y=cat(values),
             count=offset,
             scale=torch.tensor(scales, dtype=torch.float32, device=device),
@@ -258,7 +285,7 @@ def prefetch_batches(
 
 def frozen():
     f = read(DEST / "availability.json")
-    if f["manifest"] != sha(OUT / "manifest.json"):
+    if f.get("version") != 6 or f["manifest"] != sha(OUT / "manifest.json"):
         raise ValueError("Availability check belongs to another split")
     return REFERENCES, set(f["empty"])
 

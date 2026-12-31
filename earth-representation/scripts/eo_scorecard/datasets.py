@@ -10,14 +10,31 @@ import torch
 from . import ROOT
 
 PANGAEA_CACHE = ROOT / "training-runs" / "pd_here" / "_pangaea_tier2_cache"
-SEN12_CACHE = ROOT / "training-runs" / "pd_here" / "_eval_v3_cache" / "sen12_bitemporal_official.pt"
-CHESAPEAKE_CACHE = ROOT / "training-runs" / "pd_here" / "_eval_v3_cache" / "chesapeake_naip_official.pt"
+SEN12_CACHE = (
+    ROOT
+    / "training-runs"
+    / "pd_here"
+    / "_eval_v3_cache"
+    / "sen12_bitemporal_official.pt"
+)
+CHESAPEAKE_CACHE = (
+    ROOT
+    / "training-runs"
+    / "pd_here"
+    / "_eval_v3_cache"
+    / "chesapeake_naip_official.pt"
+)
 SEN1FLOODS_RAW = ROOT / "data" / "raw" / "sen1floods11_v1.1" / "v1.1"
 CHESAPEAKE_RAW = ROOT / "data" / "raw" / "chesapeake_naip"
 BIOMASSTERS_RAW = ROOT / "data" / "raw" / "biomassters"
 
 S2_10_BANDS = ("B02", "B03", "B04", "B05", "B06", "B07", "B08", "B8A", "B11", "B12")
-NAIP_4_BANDS = ("B04", "B03", "B02", "B08")  # Red, Green, Blue, NearInfrared (exact GeoBench order!)
+NAIP_4_BANDS = (
+    "B04",
+    "B03",
+    "B02",
+    "B08",
+)  # Red, Green, Blue, NearInfrared (exact GeoBench order!)
 
 
 def _load_sen1floods_events(split_csv: Path) -> list[str]:
@@ -55,7 +72,11 @@ def load_sen12_landslides() -> dict:
     }
 
 
-def load_pangaea_official(ds_name: str, ev_pt) -> dict:
+def load_pangaea_official(ds_name: str, ev_pt, *, splits=None) -> dict:
+    if splits is not None:
+        from pd_here_stage79_v3.partitions import dataset
+
+        return dataset(ds_name, splits)
     """Official full-split loader for sen1floods11_s2, mados, hls from frozen PANGAEA cache."""
     cache_name = "sen1floods11" if ds_name == "sen1floods11_s2" else ds_name
     fp = PANGAEA_CACHE / f"{cache_name}.pt"
@@ -83,7 +104,9 @@ def load_pangaea_official(ds_name: str, ev_pt) -> dict:
         tgts = raw[sp]["targets"].long()
         if ds_name == "sen1floods11_s2" and csv_map[sp].exists():
             units = _load_sen1floods_events(csv_map[sp])
-            assert len(units) == len(imgs), f"Event CSV mismatch: {len(units)} vs {len(imgs)}"
+            assert len(units) == len(imgs), (
+                f"Event CSV mismatch: {len(units)} vs {len(imgs)}"
+            )
         else:
             units = [f"{ds_name}_{sp}_{i:04d}" for i in range(len(imgs))]
         splits[sp] = {"x": imgs, "mask": tgts, "units": units}
@@ -102,7 +125,11 @@ def load_pangaea_official(ds_name: str, ev_pt) -> dict:
     }
 
 
-def load_sen1floods11_s1() -> dict:
+def load_sen1floods11_s1(*, splits=None) -> dict:
+    if splits is not None:
+        from pd_here_stage79_v3.partitions import dataset
+
+        return dataset("sen1floods11_s1", splits)
     """Official Sen1Floods11 S1-only HandLabeled benchmark (252 train / 89 val / 90 test, 10 flood events).
 
     Converts native Sentinel-1 dB (VV, VH) -> linear gamma0 matching Stage 68/73 `view(..., db=True)`,
@@ -133,7 +160,11 @@ def load_sen1floods11_s1() -> dict:
             with rasterio.open(lbl_dir / lbl_fn) as ds:
                 lbl = ds.read(1).astype(np.int64)  # [512, 512], values {-1, 0, 1}
             valid = np.isfinite(arr)
-            lin = np.where(valid, np.power(10.0, np.clip(np.where(valid, arr, 0.0), -60.0, 30.0) / 10.0), 0.0)
+            lin = np.where(
+                valid,
+                np.power(10.0, np.clip(np.where(valid, arr, 0.0), -60.0, 30.0) / 10.0),
+                0.0,
+            )
             xs.append(torch.from_numpy(lin.astype(np.float32)))
             qas.append(torch.from_numpy(valid))
             ys.append(torch.from_numpy(lbl))
@@ -158,7 +189,11 @@ def load_sen1floods11_s1() -> dict:
     }
 
 
-def load_chesapeake_naip() -> dict:
+def load_chesapeake_naip(*, splits=None) -> dict:
+    if splits is not None:
+        from pd_here_stage79_v3.partitions import dataset
+
+        return dataset("chesapeake_naip", splits)
     """Official GeoBench m-chesapeake NAIP 4-band (Red, Green, Blue, NIR) benchmark (3000/1000/1000).
 
     Labels are 1..6 (Water, Tree Canopy, Low Vegetation, Barren, Impervious Other, Impervious Road)

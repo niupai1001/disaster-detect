@@ -11,7 +11,9 @@ if __name__ == "__main__":
     torch.set_num_threads(1)
     from pd_here_stage79_v3.runtime import run
 
-    p = argparse.ArgumentParser()
+    p = argparse.ArgumentParser(
+        description="Joint v6 only. Requires matching passed zero-step gates."
+    )
     p.add_argument(
         "--name", required=True, help="New run name beginning with s79joint_"
     )
