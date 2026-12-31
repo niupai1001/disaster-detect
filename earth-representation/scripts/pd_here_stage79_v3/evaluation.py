@@ -14,7 +14,7 @@ from .geometry import days, protected, stratum, evaluate, lineage
 from .physics import register, OMEGA, KXY, OT
 
 
-def contract(arch="base", entry_mode="xband_integral"):
+def contract(arch="base", entry_mode="single"):
     if arch not in ARCHES or entry_mode not in ("dual", "single", "xband_integral"):
         raise ValueError(arch)
     base = dict(
@@ -29,7 +29,9 @@ def contract(arch="base", entry_mode="xband_integral"):
         scratch_init="swin_trunc_ls0.1",
         arch=arch,
         entry_mode=entry_mode,
-        version=14,
+        response="unified_zero_anchored_asinh",
+        cross_source="full_qa",
+        version=15,
         scale="pi/8",
         gain=[1, 0.25, 0.25],
         units=REFERENCES,
@@ -52,7 +54,7 @@ def export_encoder(enc, path, stats, step=0):
     torch.save(
         {
             "format": "pd_here_stage79_joint",
-            "version": 14,
+            "version": 15,
             "arch": enc.arch,
             "contract": contract(enc.arch, enc.entry_mode),
             "entry_mode": enc.entry_mode,
@@ -73,7 +75,7 @@ def load_encoder(path, device="cuda", *, for_inference=False):
     ck = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     if (
         ck.get("format") != "pd_here_stage79_joint"
-        or ck.get("version") != 14
+        or ck.get("version") != 15
         or ck.get("contract") != contract(ck.get("arch"), ck.get("entry_mode"))
         or ck.get("stats") != REFERENCES
     ):
@@ -714,14 +716,14 @@ def validation_only(ck, probe):
     if adapter.meta["step"] < 0 or any(
         p.requires_grad for p in adapter.enc.parameters()
     ):
-        raise ValueError("Expected frozen v14 encoder")
+        raise ValueError("Expected frozen v15 encoder")
     from .descriptors import layout_counts, audit_processing
     from .data import read
 
     training = read(DEST / "census.json")["processing"]
     report = {
         "entry_mode": adapter.meta["entry_mode"],
-        "version": 13,
+        "version": 15,
         "name": ck.parent.name,
         "adapter": "stage79_v3",
         "sha256": sha(ck),

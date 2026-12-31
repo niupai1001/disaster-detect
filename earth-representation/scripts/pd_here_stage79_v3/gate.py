@@ -129,15 +129,16 @@ def bench(d, net, stats, bad):
             calls = []
             if diag:
                 hook = net.encoder.register_forward_hook(
-                    lambda mod, inp, out: calls.append(out)
+                    lambda mod, inp, out: calls.append((inp, out))
                 )
             m = net(batch, *weights(2750, mode), accel)
             if diag:
                 hook.remove()
-                assert len(calls) == 1
+                expected_calls = 1 if mode == "u" else 2
+                assert len(calls) == expected_calls, (mode, len(calls))
             diag = gradients(net, m) if diag and mode != "u" else {}
             if diag:
-                features, desc = calls[0]
+                features, desc = calls[-1][1]
                 diag["online_forwards"] = len(calls)
                 with torch.no_grad():
                     shuffled = [f.flip(1) for f in features]
@@ -153,7 +154,7 @@ def bench(d, net, stats, bad):
                                 and d.get(k).pitch == va.pitch
                                 and d.get(k).n == va.n
                                 and d.get(k).band_native_m == va.band_native_m
-                                and torch.equal(batch.vis[j], batch.vis[i])
+                                and torch.equal(batch.qa[j], batch.qa[i])
                             ),
                             None,
                         )
@@ -173,8 +174,10 @@ def bench(d, net, stats, bad):
                     t.y = original
                     from .model import value_loss
 
-                    y, _ = net.response(
-                        t, batch, shuffled, desc, net.encoder.entry.operator(t.raw)
+                    with torch.autocast("cuda", dtype=torch.bfloat16, enabled=batch.x.is_cuda):
+                        shuf_deep = net.readout(shuffled, deep_only=True)
+                    y = net.response.predict_cross(
+                        t, batch, shuf_deep.float(), net.encoder.entry.operator(t.raw).float()
                     )
                     diag["shuffle_y"] = float(value_loss(t, y, len(batch.x)))
                     if mode == "j_cj":
@@ -390,14 +393,14 @@ def dual_paths(d, net, stats, bad):
     return output
 
 
-def check(mode="phys", seed=73, arch="base", entry_mode="xband_integral"):
+def check(mode="phys", seed=73, arch="base", entry_mode="single"):
     if not __debug__:
         raise RuntimeError("Gate requires all assertions")
     folder = gate_dir(mode, seed, arch, entry_mode)
     folder.mkdir(exist_ok=True, parents=True)
     path = folder / "preflight.json"
     report = {
-        "version": 14,
+        "version": 15,
         "arch": arch,
         "entry_mode": entry_mode,
         "updates": 0,
@@ -408,7 +411,7 @@ def check(mode="phys", seed=73, arch="base", entry_mode="xband_integral"):
     save(path, report)
     torch.use_deterministic_algorithms(True)
     c = read(DEST / "census.json")
-    assert c["version"] == 14 and c["index"] == sha(DEST / "index.json")
+    assert c["version"] == 15 and c["index"] == sha(DEST / "index.json")
     assert c["lock"] == lock() and c["geometry"] == sha(
         Path(__file__).with_name("geometry.py")
     )

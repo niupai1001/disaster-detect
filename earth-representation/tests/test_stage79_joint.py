@@ -295,9 +295,10 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     )
     loss = net(b, 0.5, 0.5)
     hook.remove()
-    assert len(calls) == 1 and [list(x.shape) for x in calls[0]] == [
+    assert len(calls) == 2 and [list(x.shape) for x in calls[0]] == [
         [1, k * k, c] for k, c in zip((56, 28, 14, 7), (128, 256, 512, 1024))
     ]
+    assert [list(x.shape) for x in calls[1]] == [list(x.shape) for x in calls[0]]
     assert set(loss) >= {"fine", "deep", "self_f", "cross_y", "cross_f", "total"}
     torch.testing.assert_close(
         loss["total"],
@@ -343,7 +344,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 14 and meta["step"] == 0
+    assert meta["version"] == 15 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -424,9 +425,9 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
-        "version": 14,
+        "version": 15,
         "arch": "base",
-        "entry_mode": "xband_integral",
+        "entry_mode": "single",
         "passed": True,
         "seed": 73,
         "export_sha": sha(file),
@@ -492,13 +493,15 @@ def test_condition_changes_prediction_without_reencoding_or_target_leakage():
     )
     ent = Entry("phys")
     head = Response("phys")
-    head.operator = ent.operator
+    torch.nn.init.normal_(head.delta[-1].weight, std=0.1)
     t = batch.cross
-    a, b = ent.operator(batch.raw), ent.operator(t.raw)
-    q = head.queries(t, batch, a, b)
-    assert q.shape == (2, 128) and not torch.allclose(q[0], q[1])
+    deep = torch.randn(1, 196, 256)
+    dst = ent.operator(t.raw)
+    y = head.predict_cross(t, batch, deep, dst)
+    g0, g1 = t.group == 0, t.group == 1
+    assert g0.any() and g1.any() and not torch.allclose(y[g0], y[g1])
     t.y.fill_(float("nan"))
-    torch.testing.assert_close(q, head.queries(t, batch, a, b))
+    torch.testing.assert_close(y, head.predict_cross(t, batch, deep, dst))
 
 
 def test_source_hidden_bands_and_padding_never_change_encoder_input():
@@ -563,7 +566,7 @@ def test_physical_mean_local():
     scale = torch.tensor([[300.0, 20.0, 300.0]])
     torch.testing.assert_close(
         decode_cross_value(torch.tensor([0.0, 0.5, -0.5]), scale),
-        torch.tensor([300.0, 310.0, 290.0]),
+        300.0 + 20.0 * torch.sinh(torch.tensor([0.0, 0.5, -0.5])),
     )
 
     def calc(err, w):
@@ -1115,8 +1118,8 @@ def test_equivalent_encoders_and_optimizer():
     )
     assert set(net.encoder.entry.parameters()) <= set(group["params"])
     assert runtime.finite_parameters(net)
-    assert runtime.gate_dir("phys", 73) != runtime.gate_dir(
-        "phys", 73, entry_mode="single"
+    assert runtime.gate_dir("phys", 73, entry_mode="single") != runtime.gate_dir(
+        "phys", 73, entry_mode="dual"
     )
 
 
@@ -1481,6 +1484,112 @@ def test_v14_joint_mask_shared_recon_mask_rms_and_conditioned_jepa():
     cal = runtime.calibrate_self_scale(net, d_cal, REFERENCES, set(), step=500, n_batches=1)
     assert ver_before == [p._version for p in net.parameters()]
     assert 0.1 <= cal["j_scale"] <= 10.0 and cal["batches"] == 1
+
+
+def test_v15_unified_response_zero_anchor_and_full_source_cross():
+    from copy import copy
+    from pd_here_stage79_v3.model import GraphAccel, temporal_delta_features
+
+    # 1. Full-source cross support: b.cross and b.latent are invariant to single-scene masking seed.
+    v_opt = view(date="2023-07-02")
+    v_same = view(thermal(), date="2023-07-02")
+    v_later = view(thermal(), date="2023-07-09")
+    views = {"a": v_opt, "b": v_same, "c": v_later}
+    obs = {
+        "a": sensor_row("S2_MSI", "2023-07-02"),
+        "b": sensor_row("SLSTR_LST", "2023-07-02"),
+        "c": sensor_row("SLSTR_LST", "2023-07-09"),
+    }
+    d = NS(get=views.get, obs=obs)
+    b1 = bundle(d, [("a", [("b", 160.0), ("c", 160.0)])], REFERENCES, 73, "cpu", True, True)
+    b2 = bundle(d, [("a", [("b", 160.0), ("c", 160.0)])], REFERENCES, 99, "cpu", True, True)
+    assert not torch.equal(b1.vis, b2.vis)
+    torch.testing.assert_close(b1.cross.y, b2.cross.y)
+    torch.testing.assert_close(b1.cross.weight, b2.cross.weight)
+    assert torch.equal(b1.cross.source, b2.cross.source)
+
+    # 2. Strict zero-anchor temporal gate and exact identity between predict_grid and predict_cross at dt=0.
+    net = Model(False, "phys", "base", "single").eval()
+    torch.nn.init.normal_(net.response.delta[-1].weight, std=0.2)
+    tau, gate = temporal_delta_features(b1.raw, b1.cross.raw, b1.cross.idx)
+    assert float(gate[0]) == 0.0 and float(tau[0].abs().max()) == 0.0
+    assert float(gate[1]) > 0.5
+    # Verify single-cell dt=0 predict_cross equals predict_grid identically, and ignores source raw[0]/raw[1].
+    b_self = bundle(d, [("a", [("a", 160.0)])], REFERENCES, None, "cpu", True, False)
+    deep = torch.randn(1, 196, 256)
+    desc_a = net.encoder.entry.operator(b_self.raw).float()
+    grid_pred = net.response.predict_grid(deep, desc_a)  # [1, 196, 10]
+    t_self = b_self.cross
+    cross_pred = net.response.predict_cross(
+        t_self, b_self, deep, net.encoder.entry.operator(t_self.raw).float()
+    )
+    # Every 160m cell of 10m S2 aligns 1:1 with the 14x14 deep grid tokens.
+    for g_idx, (_, _, band_j, _) in enumerate(t_self.labels):
+        sel = t_self.group == g_idx
+        tok_idx = t_self.mapping[1][1][t_self.source[sel]]
+        torch.testing.assert_close(
+            cross_pred[sel], grid_pred[0, tok_idx, band_j], atol=1e-5, rtol=1e-5
+        )
+    # Zero source-sensor leakage: altering source raw[0] and raw[1] does not alter predict_cross.
+    b_mod = copy(b_self)
+    b_mod.raw = (
+        torch.randn_like(b_self.raw[0]),
+        torch.randn_like(b_self.raw[1]),
+        b_self.raw[2],
+        b_self.raw[3],
+    )
+    cross_pred2 = net.response.predict_cross(
+        t_self, b_mod, deep, net.encoder.entry.operator(t_self.raw).float()
+    )
+    torch.testing.assert_close(cross_pred, cross_pred2)
+
+    # 3. Shared deep response gradients & zero shallow C0/C1 shortcut for cross_y.
+    net.train()
+    m = net(b1, sf=0.5, cf=0.5, self_scale=2.0)
+    g_deep_head = torch.autograd.grad(m["deep"], net.response.head.weight, retain_graph=True)[0]
+    g_cross_head = torch.autograd.grad(m["cross_y"], net.response.head.weight, retain_graph=True)[0]
+    g_cross_coarse = torch.autograd.grad(m["cross_y"], net.readout.coarse[0].weight, retain_graph=True)[0]
+    g_cross_shallow = torch.autograd.grad(
+        m["cross_y"],
+        [net.readout.projs[0].weight, net.readout.projs[1].weight],
+        retain_graph=True,
+        allow_unused=True,
+    )
+    assert g_deep_head.norm() > 0 and g_cross_head.norm() > 0 and g_cross_coarse.norm() > 0
+    assert all(g is None for g in g_cross_shallow)
+    # When dt=0 only, delta receives zero gradient; when dt!=0, delta receives non-zero gradient.
+    b_dt0 = bundle(d, [("a", [("b", 160.0)])], REFERENCES, 73, "cpu", True, False)
+    m0 = net(b_dt0, sf=0.0, cf=0.5)
+    g_delta0 = torch.autograd.grad(m0["cross_y"], net.response.delta[-1].weight, allow_unused=True)[0]
+    assert g_delta0 is None or float(g_delta0.abs().max()) == 0.0
+    g_delta1 = torch.autograd.grad(m["cross_y"], net.response.delta[-1].weight, retain_graph=False)[0]
+    assert g_delta1 is not None and g_delta1.norm() > 0
+
+    # 4. CUDA Graph vs Eager exact bit-equality with two student forwards (masked + full).
+    if torch.cuda.is_available():
+        torch.use_deterministic_algorithms(True)
+        net_gpu = Model(False, "phys", "base", "single").cuda().train()
+        bg = bundle(d, [("a", [("b", 160.0), ("c", 160.0)])], REFERENCES, 73, "cuda", True, True)
+        acc = GraphAccel(net_gpu)
+        for sf_v, cf_v in ((0.5, 0.0), (0.5, 0.5)):
+            net_gpu.zero_grad(set_to_none=True)
+            with torch.random.fork_rng(devices=[0]):
+                me = net_gpu(bg, sf=sf_v, cf=cf_v, accel=None, self_scale=2.0)
+                me["total"].backward()
+                ge = {k: p.grad.detach().cpu().clone() for k, p in net_gpu.named_parameters() if p.grad is not None}
+                le = {k: float(v.detach()) for k, v in me.items()}
+                del me
+            net_gpu.zero_grad(set_to_none=True)
+            with torch.random.fork_rng(devices=[0]):
+                mg = net_gpu(bg, sf=sf_v, cf=cf_v, accel=acc, self_scale=2.0)
+                mg["total"].backward()
+                gg = {k: p.grad.detach().cpu().clone() for k, p in net_gpu.named_parameters() if p.grad is not None}
+                lg = {k: float(v.detach()) for k, v in mg.items()}
+                del mg
+            assert set(ge) == set(gg)
+            assert max(abs(le[k] - lg[k]) for k in le) == 0.0
+            assert max(float((ge[k] - gg[k]).abs().max()) for k in ge) == 0.0
+        torch.use_deterministic_algorithms(False)
 
 
 

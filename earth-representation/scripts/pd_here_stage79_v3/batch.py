@@ -143,12 +143,13 @@ def bundle(d, rows, stats, seed=0, device="cuda", cross=True, cross_latent=False
             v_scales = None
             v_meta = d.obs[dest]
             if cross_latent:
-                maps = list(latent(views[i], v, masks[i]))
+                # Full effective source support (views[i].q) for cross-observation learning.
+                maps = list(latent(views[i], v, views[i].q))
                 if any(len(row[0]) for row in maps):
                     latent_rows.append((i, dest, v, maps))
             if v.unit == "dn":
                 continue  # no reference in physical units
-            for j, c, y in matched(views[i], v, masks[i], g):
+            for j, c, y in matched(views[i], v, views[i].q, g):
                 b.matched.add((a, dest))
                 if v_scales is None:
                     v_scales = params(v, v.q, stats)
@@ -298,7 +299,7 @@ def prefetch_batches(
 
 def frozen():
     f = read(DEST / "availability.json")
-    if f.get("version") != 14 or f["manifest"] != sha(OUT / "manifest.json"):
+    if f.get("version") != 15 or f["manifest"] != sha(OUT / "manifest.json"):
         raise ValueError("Availability check belongs to another split")
     return REFERENCES, set(f["empty"])
 

@@ -11,7 +11,8 @@ from pd_here_stage76.model import PhysicalReadout as LegacyReadout
 from pd_here_stage76.objective import average, by_band, reduce_sources
 from pd_here_stage79_v2.model import (
     GraphAccel as LegacyGraph,
-    area_features,
+    _BackboneCore,
+    _no_gc,
     area_read,
     equal_source,
     means,
@@ -24,8 +25,8 @@ from timm.models.swin_transformer import (
 )
 from torch import nn
 
-from .data import ROOT, transform
-from .physics import Operator, relative, fields, complex_product, PAIR
+from .data import ROOT, inverse, transform
+from .physics import Operator
 
 SWIN_PATH = ROOT / "weights/pd_here_s60/swin_base_patch4_window7_224_22k/official.pth"
 SWIN_SHA = "d5e6bcfda4c1d73bc325829745d2fabe1ef1bc9e58f651b2fd0fa9feb56a20f6"
@@ -122,16 +123,55 @@ class _ScaledSwinStage(nn.Module):
 
 
 class GraphAccel(LegacyGraph):
-    def student_backbone(self, h, cond=None):
-        if cond is None:
-            return super().student_backbone(h)
-        n = len(h)
+    def student_backbone(self, h, cond=None, slot=0):
+        n = h.size(0)
         training = self.net.encoder.training
         bb_grad = next(self.net.encoder.layers.parameters()).requires_grad
+        h_grad = h.requires_grad
+        if cond is None:
+            phase = (training, h_grad, bb_grad)
+            if self._stu_phase is not None and self._stu_phase != phase:
+                self._stu_graphs.clear()
+                self._stu_nograd_graphs.clear()
+            self._stu_phase = phase
+            if not h_grad and not bb_grad:
+                rec = self._stu_nograd_graphs.get((n, slot))
+                if rec is None:
+                    with _no_gc():
+                        xb = torch.zeros_like(h)
+                        s = torch.cuda.Stream()
+                        s.wait_stream(torch.cuda.current_stream())
+                        with self._capture_rng(), torch.cuda.stream(s), torch.no_grad():
+                            for _ in range(3):
+                                _ = self._stu_core(xb)
+                        torch.cuda.current_stream().wait_stream(s)
+                        g = torch.cuda.CUDAGraph()
+                        with torch.cuda.graph(g), torch.no_grad():
+                            yb = self._stu_core(xb)
+                        rec = (g, xb, yb)
+                        self._stu_nograd_graphs[(n, slot)] = rec
+                g, xb, yb = rec
+                xb.copy_(h)
+                g.replay()
+                return [y.clone() for y in yb]
+            key = (n, training, h_grad, bb_grad, slot)
+            fn = self._stu_graphs.get(key)
+            if fn is None:
+                with _no_gc():
+                    sx0 = torch.zeros_like(h, requires_grad=h_grad)
+                    sx1 = torch.zeros_like(h, requires_grad=h_grad)
+                    with self._capture_rng():
+                        fn0, fn1 = torch.cuda.make_graphed_callables(
+                            (_BackboneCore(self.net.encoder), _BackboneCore(self.net.encoder)),
+                            ((sx0,), (sx1,)),
+                        )
+                    self._stu_graphs[(n, training, h_grad, bb_grad, 0)] = fn0
+                    self._stu_graphs[(n, training, h_grad, bb_grad, 1)] = fn1
+                fn = self._stu_graphs[key]
+            return list(fn(h))
         mod_grad = any(
             p.requires_grad for p in self.net.encoder.shallow_mod.parameters()
         )
-        h_grad = h.requires_grad
         c_grad = cond.requires_grad
         phase = (training, h_grad, c_grad, bb_grad, mod_grad)
         if self._stu_phase != phase:
@@ -139,7 +179,7 @@ class GraphAccel(LegacyGraph):
             self._stu_nograd_graphs.clear()
             self._stu_phase = phase
         if not (h_grad or c_grad or bb_grad or mod_grad):
-            rec = self._stu_nograd_graphs.get(n)
+            rec = self._stu_nograd_graphs.get((n, slot))
             if rec is None:
                 x, c = torch.zeros_like(h), torch.zeros_like(cond)
                 core = _Conditioned(self.net.encoder)
@@ -153,22 +193,29 @@ class GraphAccel(LegacyGraph):
                 with torch.cuda.graph(g), torch.no_grad():
                     y = core(x, c)
                 rec = (g, x, c, y)
-                self._stu_nograd_graphs[n] = rec
+                self._stu_nograd_graphs[(n, slot)] = rec
             g, x, c, y = rec
             x.copy_(h)
             c.copy_(cond)
             g.replay()
             return [t.clone() for t in y]
-        key = (n, phase)
+        key = (n, phase, slot)
         if key not in self._stu_graphs:
             with self._capture_rng():
-                samples = tuple(
+                s0 = tuple(
                     torch.zeros_like(t, requires_grad=t.requires_grad)
                     for t in (h, cond)
                 )
-                self._stu_graphs[key] = torch.cuda.make_graphed_callables(
-                    _Conditioned(self.net.encoder), samples
+                s1 = tuple(
+                    torch.zeros_like(t, requires_grad=t.requires_grad)
+                    for t in (h, cond)
                 )
+                fn0, fn1 = torch.cuda.make_graphed_callables(
+                    (_Conditioned(self.net.encoder), _Conditioned(self.net.encoder)),
+                    (s0, s1),
+                )
+                self._stu_graphs[(n, phase, 0)] = fn0
+                self._stu_graphs[(n, phase, 1)] = fn1
         return list(self._stu_graphs[key](h, cond))
 
     @torch.no_grad()
@@ -391,7 +438,7 @@ class Encoder(nn.Module):
         input_mode="phys",
         backbone="swin_base",
         arch="base",
-        entry_mode="xband_integral",
+        entry_mode="single",
     ):
         super().__init__()
         assert backbone == "swin_base" and input_mode in ("phys", "id")
@@ -517,40 +564,70 @@ class Encoder(nn.Module):
         return self.backbone_forward(h, self.condition(b, d, full)), d
 
 
+def temporal_delta_features(src_raw, dst_raw, idx):
+    """Pure acquisition time and window shift (strictly zero at zero shift; zero sensor identity)."""
+    t = src_raw[2][idx[:, 0]]
+    u = dst_raw[2]
+    dt_ok = u[:, 1] * t[:, 1]
+    dw_ok = u[:, 3] * t[:, 3]
+    dt = (u[:, 0] - t[:, 0]) * dt_ok
+    dw = (u[:, 2] - t[:, 2]) * dw_ok
+    dt_s = torch.asinh(dt)
+    dt_a = torch.asinh(dt.abs())
+    dw_a = dw.abs()
+    feat = torch.stack((dt_s, dt_a, dw, dw_a), dim=-1)
+    gate = torch.tanh(dt_a + dw_a)
+    return feat, gate
+
+
 class Response(nn.Module):
-    def __init__(self, mode, widths=BASE_WIDTHS):
+    """Unified zero-anchored physical response operator shared by deep single-scene recon and cross-obs value."""
+
+    def __init__(self, mode, widths=BASE_WIDTHS, dim=256):
         super().__init__()
         self.mode = mode
-        self.map = nn.ModuleList(nn.Linear(d, 64) for d in widths[1:])
-        self.pair = nn.Sequential(nn.Linear(PAIR, 192), nn.GELU(), nn.Linear(192, 256))
-        self.target = nn.Linear(128, 256)
-        self.local = nn.Sequential(nn.Linear(320, 128), nn.GELU(), nn.Linear(128, 1))
+        self.dim = dim
+        self.norm = nn.LayerNorm(dim)
+        # Shared target-channel physical readout weights & bias in transformed physical space.
+        # Depends ONLY on target channel physical descriptor (zero source sensor identity).
+        self.head = nn.Linear(128, dim + 1)
+        # Zero-anchored temporal evolution residual: strictly zero when dt == 0 and dw == 0.
+        self.delta = nn.Sequential(
+            nn.Linear(dim + 4, dim), nn.GELU(), nn.Linear(dim, dim)
+        )
+        nn.init.zeros_(self.delta[-1].weight)
+        nn.init.zeros_(self.delta[-1].bias)
+        # Target-observation + temporal-shift conditioning for Cross-JEPA (zero source sensor identity).
+        self.latent_target = nn.Linear(128, 256)
+        self.latent_cond = nn.Linear(128 + 4, 128)
 
-    def queries(self, t, b, src, dst):
-        i = t.idx[:, 0]
-        a = src[i]
-        # Directional correlation in the joint Fourier coordinates. Swapping
-        # source and target conjugates the relative phase (imaginary part).
-        op = self.operator
-        u = op.coordinates(b.raw)[i]
-        z = op.coordinates(t.raw)
-        relation = complex_product(z, u, True)
-        ca = fields(b.raw)[3][i]
-        cb = fields(t.raw)[3].expand_as(ca)
-        v, l = self.pair(
-            torch.cat(
-                (a, dst.expand_as(a), relation, ca, cb, relative(b.raw, t.raw, t.idx)),
-                dim=-1,
-            )
-        ).chunk(2, -1)
-        q = pool(v, l, b.vis.any((1, 3))[i])
-        return q
+    def weights(self, dst):
+        wb = self.head(dst * 0.125)
+        return wb[..., : self.dim], wb[..., self.dim]
 
-    def forward(self, t, b, levels, src, dst):
-        q = self.queries(t, b, src, dst)
-        h = area_features(t, [proj(f) for proj, f in zip(self.map, levels[1:])])
-        y = self.local(torch.cat([h, q[t.group]], -1)).squeeze(-1)
-        return y, q
+    def predict_grid(self, deep, desc):
+        """Single-scene deep coarse-cell prediction (dt=0, dw=0): [N, 196, dim] x [N, B, 128] -> [N, 196, B]."""
+        z = self.norm(deep)
+        w, bias = self.weights(desc)
+        return torch.bmm(z, w.transpose(1, 2)) + bias[:, None, :]
+
+    def predict_cross(self, t, b, deep, dst):
+        """Cross-observation area-weighted prediction from deep surface state (C2/C3 only)."""
+        z = self.norm(area_read(deep, t.mapping[1], t.count)[t.source])
+        tau, gate = temporal_delta_features(b.raw, t.raw, t.idx)
+        z_eff = z + gate[t.group, None] * self.delta(
+            torch.cat((z, tau[t.group]), dim=-1)
+        )
+        w, bias = self.weights(dst.squeeze(1))
+        return (z_eff * w[t.group]).sum(-1) + bias[t.group]
+
+    def latent_condition(self, src_raw, dst_raw, src_idx, registered, td):
+        """Target-observation + temporal-shift conditioning for Cross-JEPA."""
+        v, l = self.latent_target(td * 0.125).chunk(2, -1)
+        pooled = pool(v, l, registered)
+        idx = torch.stack((src_idx, torch.zeros_like(src_idx)), dim=1)
+        tau, _ = temporal_delta_features(src_raw, dst_raw, idx)
+        return self.latent_cond(torch.cat((pooled, tau), dim=-1))
 
 
 class SelfLatentHead(nn.Module):
@@ -581,18 +658,16 @@ class CrossLatentHead(nn.Module):
         return self.predict(torch.cat((src, condition), -1))
 
 
-def cross_scale(scale):
-    r, s, o = scale.unbind(-1)
-    return (s.square() + (r - o).square()).sqrt()
-
-
 def decode_cross_value(x, scale):
-    return scale[..., 0] + cross_scale(scale) * x
+    ref, soft, offset = scale.unbind(-1)
+    shift = torch.asinh((ref - offset) / soft)
+    arg = (x + shift).clamp(-15.0, 15.0)
+    return offset + soft * torch.sinh(arg)
 
 
 def value_loss(t, y, bs, details=False):
-    scale = t.scale[t.group]
-    e = (decode_cross_value(y, scale) - t.y) / cross_scale(scale)
+    ref, soft, offset = t.scale[t.group].unbind(-1)
+    e = y - transform(t.y, ref, soft, offset)
     avg = means(t, e)
     rho = lambda x: F.smooth_l1_loss(x, torch.zeros_like(x), beta=0.1, reduction="none")
     count = sum_by((t.weight > 0).float(), t.group, len(avg))
@@ -619,16 +694,15 @@ def value_loss(t, y, bs, details=False):
 
 class Model(nn.Module):
     def __init__(
-        self, pretrained=True, input_mode="phys", arch="base", entry_mode="xband_integral"
+        self, pretrained=True, input_mode="phys", arch="base", entry_mode="single"
     ):
         super().__init__()
         self.encoder = Encoder(pretrained, input_mode, arch=arch, entry_mode=entry_mode)
         widths = self.encoder.widths
         self.teacher = deepcopy(self.encoder).requires_grad_(False).eval()
         self.readout = PhysicalReadout(widths)
-        self.response = Response(input_mode, widths)
-        object.__setattr__(self.response, "operator", self.encoder.entry.operator)
-        # Shared dynamic reconstruction kernel across fine and deep scales (aligned with Stage 73B).
+        self.response = Response(input_mode, widths, dim=256)
+        # Fine-scale (4x4 sub-pixel) dynamic reconstruction head; deep scale uses unified self.response.
         self.recon = nn.Linear(128, 16 * 257)
         self.self_head = nn.ModuleList(SelfLatentHead(d) for d in widths[2:])
         self.cross_latent = nn.ModuleList(CrossLatentHead(d) for d in widths[2:])
@@ -638,45 +712,44 @@ class Model(nn.Module):
         self.teacher.eval()
         return self
 
-    def cross(self, b, levels, desc):
+    def cross(self, b, levels, desc=None):
         t = b.cross
-        y, q = self.response(t, b, levels, desc, self.encoder.entry.operator(t.raw))
-        return decode_cross_value(y, t.scale[t.group]), q
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=b.x.is_cuda):
+            deep = self.readout(levels, deep_only=True)
+        y = self.response.predict_cross(
+            t, b, deep.float(), self.encoder.entry.operator(t.raw).float()
+        )
+        return decode_cross_value(y, t.scale[t.group]), y
 
-    def latent(self, b, levels, desc, accel, bs):
-        from types import SimpleNamespace
-
+    def latent(self, b, levels, desc=None, accel=None, bs=None):
+        if bs is None:
+            bs = len(b.x)
         lat = b.latent
         target = lat.dst_scene
-        valid = lat.registered
-        row, col = valid.nonzero(as_tuple=True)
-        raw = tuple(
-            x[row] if j == 2 else x[row, col][:, None] for j, x in enumerate(target.raw)
+        td_online = self.encoder.entry.operator(target.raw)
+        cond = self.response.latent_condition(
+            b.raw, target.raw, lat.src, lat.registered, td_online.float()
         )
-        temp = SimpleNamespace(idx=torch.stack([lat.src[row], col], 1), raw=raw)
-        q = self.response.queries(temp, b, desc, self.encoder.entry.operator(raw))
+        with torch.no_grad():
+            tok, td = self.teacher.tokens(lat.dst_scene, True)
+            context = self.teacher.condition(lat.dst_scene, td, True)
+            # Identical BF16 GEMM shapes for eager and graph, including the final partial chunk.
+            pieces = []
+            for j, chunk in enumerate(tok.split(bs)):
+                c = (
+                    None
+                    if context is None
+                    else F.pad(context[j * bs : (j + 1) * bs], (0, 0, 0, bs - len(chunk)))
+                )
+                padded = F.pad(chunk, (0, 0, 0, 0, 0, 0, 0, bs - len(chunk)))
+                output = (
+                    accel.teacher_backbone(padded, c)
+                    if accel
+                    else self.teacher.backbone_forward(padded, c)
+                )
+                pieces.append([x[: len(chunk)] for x in output])
+            teacher = [torch.cat(parts) for parts in zip(*pieces)]
         n = len(lat.src)
-        tok, td = self.teacher.tokens(lat.dst_scene, True)
-        context = self.teacher.condition(lat.dst_scene, td, True)
-        # Identical BF16 GEMM shapes for eager and graph, including the final partial chunk.
-        pieces = []
-        for j, chunk in enumerate(tok.split(bs)):
-            c = (
-                None
-                if context is None
-                else F.pad(context[j * bs : (j + 1) * bs], (0, 0, 0, bs - len(chunk)))
-            )
-            padded = F.pad(chunk, (0, 0, 0, 0, 0, 0, 0, bs - len(chunk)))
-            output = (
-                accel.teacher_backbone(padded, c)
-                if accel
-                else self.teacher.backbone_forward(padded, c)
-            )
-            pieces.append([x[: len(chunk)] for x in output])
-        teacher = [torch.cat(parts) for parts in zip(*pieces)]
-        v, l = self.response.target(q).chunk(2, -1)
-        ok = torch.arange(n, device=q.device)[:, None] == row
-        cond = pool(v[None], l[None], ok)
         terms = []
         masks = []
         for lv, (r, c, w, dst, mass, did) in enumerate(lat.maps, 2):
@@ -692,7 +765,7 @@ class Model(nn.Module):
             terms.append(sum_by(err * mass, did, n) / den.clamp_min(1e-12))
             masks.append(den > 0)
         if not terms:
-            return q.new_zeros(())
+            return cond.new_zeros(())
         per = torch.stack(terms).sum(0) / torch.stack(masks).sum(0).clamp_min(1)
         count = sum_by(torch.ones_like(per), lat.src, bs)
         return (sum_by(per, lat.src, bs) / count.clamp_min(1)).mean()
@@ -700,45 +773,62 @@ class Model(nn.Module):
     def forward(
         self, b, sf=1.0, cf=1.0, accel: GraphAccel | None = None, self_scale=1.0
     ):
+        # 1. Single-scene masked pass (spatial + spectral joint masking).
         if accel is not None:
-            h_tok, desc = self.encoder.tokens(b)
-            levels = accel.student_backbone(h_tok, self.encoder.condition(b, desc))
-            features = accel.readout(levels)
+            h_tok, desc = self.encoder.tokens(b, full=False)
+            levels = accel.student_backbone(
+                h_tok, self.encoder.condition(b, desc, full=False), slot=0
+            )
+            fine_feat, deep_feat = accel.readout(levels)
         else:
-            levels, desc = self.encoder(b)
+            levels, desc = self.encoder(b, full=False)
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=b.x.is_cuda):
-                features = self.readout(levels)
+                fine_feat, deep_feat = self.readout(levels)
+        nb = desc.size(1)
         with torch.autocast("cuda", dtype=torch.bfloat16, enabled=b.x.is_cuda):
-            nb = desc.size(1)
             k = self.recon(desc * 0.125).unflatten(-1, (16, 257))
             w = k[..., :256].flatten(1, 2).transpose(1, 2)
             bias = k[..., 256][:, None]
-            preds = [
-                (torch.bmm(x, w).view(len(x), x.size(1), nb, 16) + bias).float()
-                for x in features
-            ]
+            pred_fine = (
+                torch.bmm(fine_feat, w).view(
+                    len(fine_feat), fine_feat.size(1), nb, 16
+                )
+                + bias
+            ).float()
+        pred_deep = self.response.predict_grid(deep_feat.float(), desc.float())
+
         hidden = b.qa & ~b.vis
         cal = [v[:, None, :, None] for v in b.scale.unbind(-1)]
         raw = b.x.masked_fill(~hidden, 0)
+        err_fine = F.smooth_l1_loss(
+            pred_fine, transform(raw, *cal), beta=0.1, reduction="none"
+        )
+        losses = {"fine": reduce_sources(*by_band(err_fine, hidden))}
 
-        def tiles(x):
-            return (
-                x.reshape(len(x), 14, 4, 14, 4, -1)
-                .permute(0, 1, 3, 5, 2, 4)
-                .flatten(1, 2)
-                .flatten(-2)
-            )
-
-        n = hidden.sum(-1)
-        coarse = tiles(raw.sum(-1) / n.clamp_min(1))
-        wt = tiles(n.float() / 16)
-        losses = {}
-        for key, p, x, w in zip(
-            ("fine", "deep"), preds, [raw, coarse], [hidden, wt * (wt >= 0.5)]
-        ):
-            err = F.smooth_l1_loss(p, transform(x, *cal), beta=0.1, reduction="none")
-            losses[key] = reduce_sources(*by_band(err, w))
+        # Deep single-scene coarse-cell mean: average physical values first, then transform (matches cross-obs).
+        h_cell = (
+            hidden.reshape(len(hidden), 14, 4, 14, 4, nb, 16)
+            .permute(0, 1, 3, 5, 2, 4, 6)
+            .reshape(len(hidden), 196, nb, 256)
+        )
+        r_cell = (
+            raw.reshape(len(raw), 14, 4, 14, 4, nb, 16)
+            .permute(0, 1, 3, 5, 2, 4, 6)
+            .reshape(len(raw), 196, nb, 256)
+        )
+        n_cell = h_cell.sum(-1)
+        x_cell = r_cell.sum(-1) / n_cell.clamp_min(1)
+        w_cell = n_cell.float() / 256.0
+        w_cell = w_cell * (w_cell >= 0.5)
+        cal_cell = [v[:, None, :] for v in b.scale.unbind(-1)]
+        err_deep = F.smooth_l1_loss(
+            pred_deep, transform(x_cell, *cal_cell), beta=0.1, reduction="none"
+        )
+        losses["deep"] = reduce_sources(
+            *by_band(err_deep[..., None], w_cell[..., None])
+        )
         total = losses["fine"] + 0.5 * losses["deep"]
+
         if sf:
             with torch.no_grad():
                 if accel is not None:
@@ -774,15 +864,29 @@ class Model(nn.Module):
                 *average(*(torch.stack(k, 1) for k in zip(*terms)), 1)
             )
             total = total + (sf * self_scale) * losses["self_f"]
-        if cf and b.cross is not None:
-            t = b.cross
-            pred, _ = self.response(
-                t, b, levels, desc, self.encoder.entry.operator(t.raw)
-            )
-            losses.update(value_loss(t, pred, len(b.x), True))
-            total = total + cf * losses["cross_y"]
-        if cf and sf and getattr(b, "latent", None) is not None:
-            losses["cross_f"] = self.latent(b, levels, desc, accel, len(b.x))
-            total = total + cf * sf * losses["cross_f"]
+
+        # 2. Cross-observation FULL-SOURCE pass (100% valid QA source; unified deep surface state).
+        need_cross = bool(cf and b.cross is not None)
+        need_lat = bool(cf and sf and getattr(b, "latent", None) is not None)
+        if need_cross or need_lat:
+            if accel is not None:
+                fh_tok, fdesc = self.encoder.tokens(b, full=True)
+                full_levels = accel.student_backbone(
+                    fh_tok, self.encoder.condition(b, fdesc, full=True), slot=1
+                )
+            else:
+                full_levels, fdesc = self.encoder(b, full=True)
+            if need_cross:
+                with torch.autocast("cuda", dtype=torch.bfloat16, enabled=b.x.is_cuda):
+                    full_deep = self.readout(full_levels, deep_only=True)
+                t = b.cross
+                pred_cross = self.response.predict_cross(
+                    t, b, full_deep.float(), self.encoder.entry.operator(t.raw).float()
+                )
+                losses.update(value_loss(t, pred_cross, len(b.x), True))
+                total = total + cf * losses["cross_y"]
+            if need_lat:
+                losses["cross_f"] = self.latent(b, full_levels, fdesc, accel, len(b.x))
+                total = total + cf * sf * losses["cross_f"]
         losses["total"] = total
         return losses
