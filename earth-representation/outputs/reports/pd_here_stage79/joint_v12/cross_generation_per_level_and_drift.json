@@ -1,0 +1,108 @@
+{
+  "description": "Verified cross-generation per-level (C0-C3) frozen linear readout (train/val only, probe seed 73, 40 epochs) and Swin-Base 4-stage relative L2 weight drift from ImageNet-22k initialization.",
+  "protocol": {
+    "splits": ["train", "val"],
+    "probe_seed": 73,
+    "epochs": 40,
+    "test_touched": false,
+    "hls_metric": "fg_iou",
+    "mados_metric": "miou"
+  },
+  "models": [
+    {
+      "name": "Stage68_ep00",
+      "rgb_patch_embed": false,
+      "step": 0,
+      "hls": {"all": 46.88, "C0": 38.92, "C1": 39.77, "C2": 10.12, "C3": 6.71},
+      "mados": {"all": 38.87, "C0": 27.67, "C1": 29.09, "C2": 21.42, "C3": 20.68},
+      "swin_rel_drift_pct": {"L0": 0.0, "L1": 0.0, "L2": 0.0, "L3": 0.0}
+    },
+    {
+      "name": "Stage68_8720st",
+      "rgb_patch_embed": false,
+      "step": 8720,
+      "hls": {"all": 73.69, "C0": 53.73, "C1": 56.25, "C2": 64.83, "C3": 61.62},
+      "mados": {"all": 62.17, "C0": 51.88, "C1": 58.55, "C2": 52.41, "C3": 50.63},
+      "swin_rel_drift_pct": {"L0": 4.10, "L1": 5.83, "L2": 7.53, "L3": 8.50}
+    },
+    {
+      "name": "Stage73B_ep00_fresh",
+      "rgb_patch_embed": false,
+      "note": "Fresh random Entry(new_73); note train_pd_here_stage73b.py fits Entry to Stage68 on 32 training scenes before training.",
+      "step": 0,
+      "hls": {"all": 53.18, "C0": 34.50, "C1": 35.05, "C2": 40.15, "C3": 31.24},
+      "mados": {"all": 41.85, "C0": 32.37, "C1": 39.19, "C2": 30.37, "C3": 29.40},
+      "swin_rel_drift_pct": {"L0": 0.0, "L1": 0.0, "L2": 0.0, "L3": 0.0}
+    },
+    {
+      "name": "Stage73B_ep80",
+      "rgb_patch_embed": false,
+      "step": "ep80",
+      "hls": {"all": 71.86, "C0": 49.47, "C1": 50.49, "C2": 63.83, "C3": 60.00},
+      "mados": {"all": 65.62, "C0": 46.20, "C1": 57.20, "C2": 55.87, "C3": 54.59},
+      "swin_rel_drift_pct": {"L0": 4.67, "L1": 6.00, "L2": 7.77, "L3": 5.76}
+    },
+    {
+      "name": "Stage76_ep00",
+      "rgb_patch_embed": true,
+      "step": 0,
+      "hls": {"all": 68.95, "C0": 47.69, "C1": 55.46, "C2": 51.63, "C3": 45.83},
+      "mados": {"all": 63.04, "C0": 58.94, "C1": 64.02, "C2": 46.50, "C3": 43.22},
+      "swin_rel_drift_pct": {"L0": 0.0, "L1": 0.0, "L2": 0.0, "L3": 0.0}
+    },
+    {
+      "name": "Stage76_5k",
+      "rgb_patch_embed": true,
+      "step": 5000,
+      "hls": {"all": 70.19, "C0": 50.53, "C1": 55.45, "C2": 56.42, "C3": 52.11},
+      "mados": {"all": 58.86, "C0": 54.73, "C1": 62.44, "C2": 49.01, "C3": 48.63},
+      "swin_rel_drift_pct": {"L0": 0.42, "L1": 0.64, "L2": 0.69, "L3": 0.94}
+    },
+    {
+      "name": "V11_Single_ep00",
+      "rgb_patch_embed": false,
+      "step": 0,
+      "hls": {"all": 62.80, "C0": 48.80, "C1": 48.63, "C2": 44.25, "C3": 45.10},
+      "mados": {"all": 45.47, "C0": 36.50, "C1": 42.03, "C2": 32.50, "C3": 28.47},
+      "swin_rel_drift_pct": {"L0": 0.0, "L1": 0.0, "L2": 0.0, "L3": 0.0}
+    },
+    {
+      "name": "V11_Single_1250",
+      "rgb_patch_embed": false,
+      "step": 1250,
+      "hls": {"all": 58.43, "C0": 46.65, "C1": 45.90, "C2": 37.58, "C3": 28.59},
+      "mados": {"all": 45.30, "C0": 37.69, "C1": 39.39, "C2": 35.07, "C3": 33.42}
+    },
+    {
+      "name": "V11_Single_4000",
+      "rgb_patch_embed": false,
+      "step": 4000,
+      "hls": {"all": 62.61, "C0": 47.58, "C1": 46.81, "C2": 47.81, "C3": 42.70},
+      "mados": {"all": 48.97, "C0": 39.36, "C1": 42.54, "C2": 45.33, "C3": 42.47},
+      "swin_rel_drift_pct": {"L0": 0.41, "L1": 0.69, "L2": 0.60, "L3": 0.74}
+    },
+    {
+      "name": "V12_XBand_ep00",
+      "rgb_patch_embed": false,
+      "step": 0,
+      "hls": {"all": 60.20, "C0": 46.21, "C1": 50.03, "C2": 41.01, "C3": 31.49},
+      "mados": {"all": 43.48, "C0": 35.28, "C1": 39.70, "C2": 28.90, "C3": 23.49},
+      "swin_rel_drift_pct": {"L0": 0.0, "L1": 0.0, "L2": 0.0, "L3": 0.0}
+    },
+    {
+      "name": "V12_XBand_1250",
+      "rgb_patch_embed": false,
+      "step": 1250,
+      "hls": {"all": 55.81, "C0": 42.81, "C1": 44.48, "C2": 40.72, "C3": 36.00},
+      "mados": {"all": 33.29, "C0": 36.32, "C1": 39.22, "C2": 27.48, "C3": 23.25}
+    },
+    {
+      "name": "V12_XBand_1950_blocked_ema",
+      "rgb_patch_embed": false,
+      "step": 1950,
+      "hls": {"all": 52.20, "C0": 43.15, "C1": 43.55, "C2": 41.42, "C3": 36.03, "forced_dx10m_all": 52.26, "C0_C1_only": 49.94},
+      "mados": {"all": 46.42, "C0": 37.27, "C1": 41.81, "C2": 36.21, "C3": 32.60},
+      "swin_rel_drift_pct": {"L0": 0.07, "L1": 0.13, "L2": 0.14, "L3": 0.16}
+    }
+  ]
+}
