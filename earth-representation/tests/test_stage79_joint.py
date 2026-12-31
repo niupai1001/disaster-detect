@@ -151,7 +151,7 @@ def test_dynamic_weights_permutation_mask_and_units():
     entry = Entry("phys")
     tok, ok, d = entry(a)
     w = entry.kernels(d)
-    assert w.shape == (1, 10, 128, 33) and ok.all()
+    assert w.shape == (1, 10, entry.d_band, 33) and ok.all()
     torch.testing.assert_close(
         w.mean(-2), torch.zeros_like(w.mean(-2)), atol=1e-6, rtol=0
     )
@@ -343,7 +343,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 11 and meta["step"] == 0
+    assert meta["version"] == 12 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -424,9 +424,9 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
-        "version": 11,
+        "version": 12,
         "arch": "base",
-        "entry_mode": "dual",
+        "entry_mode": "xband",
         "passed": True,
         "seed": 73,
         "export_sha": sha(file),
@@ -865,17 +865,18 @@ def test_auxiliary_stokes(tmp_path):
 
 @pytest.mark.parametrize("dim", [128, 256])
 def test_isotropic(dim):
-    e = Entry("phys", dim)
-    g = e.generate.weight.view(dim, 33, 128)
-    assert g[:, :16].sum(1).norm(dim=1).gt(0).all()
-    assert g[:, :16].std(1).norm(dim=1).gt(0).all()
-    raw_pix, raw_m, raw_b = [a.square().mean().sqrt() for a in g.split([16, 16, 1], 1)]
-    torch.testing.assert_close(
-        torch.stack([raw_m, raw_b]) / raw_pix, torch.tensor([1.0, 1.0])
-    )
-    scaled = g * e.col_scale.view(1, 33, 1)
-    pix, m, b = [a.square().mean().sqrt() for a in scaled.split([16, 16, 1], 1)]
-    torch.testing.assert_close(torch.stack([m, b]) / pix, torch.tensor([0.25, 0.25]))
+    for mode in ("single", "xband"):
+        e = Entry("phys", dim, entry_mode=mode)
+        g = e.generate.weight.view(e.d_band, 33, 128)
+        assert g[:, :16].sum(1).norm(dim=1).gt(0).all()
+        assert g[:, :16].std(1).norm(dim=1).gt(0).all()
+        raw_pix, raw_m, raw_b = [a.square().mean().sqrt() for a in g.split([16, 16, 1], 1)]
+        torch.testing.assert_close(
+            torch.stack([raw_m, raw_b]) / raw_pix, torch.tensor([1.0, 1.0])
+        )
+        scaled = g * e.col_scale.view(1, 33, 1)
+        pix, m, b = [a.square().mean().sqrt() for a in scaled.split([16, 16, 1], 1)]
+        torch.testing.assert_close(torch.stack([m, b]) / pix, torch.tensor([0.25, 0.25]))
     rx = replace(radar()[0], tx_pol=None)
     assert ph.fields(pack(view((rx,))).raw)[1][0, 0, 3] == -1
 
@@ -1108,7 +1109,7 @@ def test_equivalent_encoders_and_optimizer():
 
 @pytest.mark.parametrize("case", ["complete", "hidden", "partial", "empty"])
 def test_dual_patch_reference(case):
-    e = Entry("phys")
+    e = Entry("phys", entry_mode="dual")
     with torch.no_grad():
         e.generate_mean.weight.uniform_(-0.03, 0.03)
         e.w0.normal_(std=0.01)
@@ -1144,7 +1145,7 @@ def test_dual_patch_reference(case):
 
 
 def test_dual_one_and_two_channel_closed_form():
-    e = Entry("phys")
+    e = Entry("phys", entry_mode="dual")
     a = torch.randn(1, 2, 2, 33)
     wd, wm = [torch.randn(1, 2, 128, 33) * 0.01 for _ in range(2)]
     v = torch.ones(1, 2, 2, dtype=torch.bool)
@@ -1232,7 +1233,7 @@ def test_high_cosine_requires_sustained_information_loss():
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA Graph requires CUDA")
-@pytest.mark.parametrize("mode", ["single", "dual"])
+@pytest.mark.parametrize("mode", ["single", "dual", "xband"])
 def test_entry_cuda_replay_and_eager(mode):
     # The full GraphAccel/backbone and all objectives are also checked in the real gate.
     e = Entry("phys", entry_mode=mode).cuda()
@@ -1246,7 +1247,9 @@ def test_entry_cuda_replay_and_eager(mode):
         e.zero_grad(set_to_none=True)
         d.grad = None
         wd = e.kernels(d)
-        if mode == "dual":
+        if mode == "xband":
+            z = e.xband_response(a, valid, d, wd)
+        elif mode == "dual":
             z = e.dual_response(a, valid, wd, e.kernels(d, True))
         else:
             z = e.band_bmm(a, wd) / valid.sum(-1, True).clamp_min(1)
@@ -1276,3 +1279,107 @@ def test_entry_cuda_replay_and_eager(mode):
             torch.equal(g, dict(e.named_parameters())[k].grad) for k, g in grads.items()
         )
     torch.cuda.current_stream().wait_stream(stream)
+
+
+def test_xband_cholesky_reference_permutation_and_edges():
+    from pd_here_stage79_v3.model import cholesky_solve_small
+
+    # 1. Exact small-SPD Cholesky matches torch.linalg.solve
+    a_mat = torch.randn(3, 17, 8, 8)
+    mat = a_mat @ a_mat.mT + 0.25 * torch.eye(8)
+    rhs = torch.randn(3, 17, 8, 64)
+    torch.testing.assert_close(
+        cholesky_solve_small(mat, rhs), torch.linalg.solve(mat, rhs), atol=1e-5, rtol=1e-5
+    )
+
+    # 2. Reference vs fast path, permutation invariance, partial/empty masks
+    e = Entry("phys", entry_mode="xband")
+    valid = torch.ones(2, 13, 6, dtype=torch.bool)
+    valid[:, :, 2] = False
+    valid[:, 1::2, 4:] = False
+    valid[:, ::4] = False
+    a = torch.randn(2, 13, 6, 33) * valid[..., None]
+    d = torch.randn(2, 6, 128)
+    w = e.kernels(d)
+    z = e.xband_response(a, valid, d, w, reference=False)
+    ref = e.xband_response(a, valid, d, w, reference=True)
+    torch.testing.assert_close(z, ref, atol=2e-5, rtol=2e-5)
+    ix = torch.randperm(6)
+    perm = e.xband_response(a[:, :, ix], valid[:, :, ix], d[:, ix], w[:, ix])
+    torch.testing.assert_close(z, perm, atol=2e-5, rtol=2e-5)
+    assert torch.isfinite(z).all()
+
+    # 3. Single-band (TIRS) and dual-pol SAR smooth behavior + all grads finite & nonzero
+    for v_obs in (view(thermal()), view(radar()), view()):
+        b = pack(v_obs)
+        tok, ok, desc = e(b)
+        assert ok.all() and torch.isfinite(tok).all()
+        if len(v_obs.bands) == 2:
+            kw = e.kernels(desc).detach().flatten(2)
+            assert float(torch.nn.functional.cosine_similarity(kw[:, 0], kw[:, 1]).abs().item()) < 0.7
+
+    # 4. Cross-band coupling & all parameters live on backward (optical + radar)
+    e.zero_grad(set_to_none=True)
+    b_opt = pack(view())
+    tok_opt, _, _ = e(b_opt)
+    (tok_opt * torch.randn_like(tok_opt)).mean().backward()
+    assert e.operator.pol_phase.weight.grad is None or not e.operator.pol_phase.weight.grad.count_nonzero()
+    b_sar = pack(view(radar()))
+    tok_sar, _, _ = e(b_sar)
+    (tok_sar * torch.randn_like(tok_sar)).mean().backward()
+    dead = [
+        k
+        for k, p in e.named_parameters()
+        if p.grad is None or not torch.isfinite(p.grad).all() or p.grad.norm() == 0
+    ]
+    assert not dead, dead
+
+    # 5. Modifying band 1 wavelength changes physics-distance bias and output
+    v0 = view((Band(sensor(0.56, 0.03, 10)), Band(sensor(0.665, 0.03, 10))))
+    v1 = replace(v0, bands=(v0.bands[0], Band(sensor(2.19, 0.03, 10))))
+    with torch.no_grad():
+        assert not torch.allclose(e(pack(v0))[0], e(pack(v1))[0])
+
+
+@pytest.mark.parametrize("mode", ["single", "dual", "xband"])
+def test_audit_patch_entry_fp64_matches_forward_and_fd(mode):
+    from pd_here_stage79_v3.data import transform
+    from pd_here_stage79_v3.health import _patch_entry_fp64
+
+    e = Entry("phys", entry_mode=mode).eval()
+    if mode == "dual":
+        with torch.no_grad():
+            e.w0.normal_(0.0, 0.05)
+    for v_obs in (view(thermal()), view(radar()), view()):
+        b = pack(v_obs)
+        with torch.no_grad():
+            tok, _, desc = e(b, full=True)
+            w = e.kernels(desc)
+        idx = 0
+        mask = b.qa[0, idx]
+        x0 = b.x[0, idx].double()
+        d0 = desc[0].double()
+        w0 = w[0].double()
+
+        def fn(delta):
+            z = transform(
+                x0 + delta[:, None], *b.scale[0].double().T.unsqueeze(-1)
+            ).masked_fill(~mask, 0)
+            valid = mask.any(-1, True)
+            xv = torch.cat([z, ~mask & valid, valid], -1)
+            return _patch_entry_fp64(e, xv, valid, d0, w0)
+
+        delta = torch.zeros(len(mask), dtype=torch.double)
+        torch.testing.assert_close(fn(delta).float(), tok[0, idx], atol=2e-5, rtol=2e-5)
+        jac = torch.autograd.functional.jacobian(fn, delta)
+        eps = 1e-6
+        fd = torch.stack(
+            [
+                (fn(dx) - fn(-dx)) / (2 * eps)
+                for dx in torch.eye(len(mask), dtype=torch.double) * eps
+            ],
+            1,
+        )
+        torch.testing.assert_close(jac, fd, rtol=2e-5, atol=2e-5)
+
+

@@ -390,14 +390,14 @@ def dual_paths(d, net, stats, bad):
     return output
 
 
-def check(mode="phys", seed=73, arch="base", entry_mode="dual"):
+def check(mode="phys", seed=73, arch="base", entry_mode="xband"):
     if not __debug__:
         raise RuntimeError("Gate requires all assertions")
     folder = gate_dir(mode, seed, arch, entry_mode)
     folder.mkdir(exist_ok=True, parents=True)
     path = folder / "preflight.json"
     report = {
-        "version": 11,
+        "version": 12,
         "arch": arch,
         "entry_mode": entry_mode,
         "updates": 0,
@@ -408,7 +408,7 @@ def check(mode="phys", seed=73, arch="base", entry_mode="dual"):
     save(path, report)
     torch.use_deterministic_algorithms(True)
     c = read(DEST / "census.json")
-    assert c["version"] == 11 and c["index"] == sha(DEST / "index.json")
+    assert c["version"] == 12 and c["index"] == sha(DEST / "index.json")
     assert c["lock"] == lock() and c["geometry"] == sha(
         Path(__file__).with_name("geometry.py")
     )

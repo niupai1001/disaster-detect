@@ -37,12 +37,12 @@ def panel_hash(payload):
     return hashlib.sha256(repr(ids).encode()).hexdigest()
 
 
-def signature(arch="base", entry_mode="dual"):
+def signature(arch="base", entry_mode="xband"):
     base = Path(__file__).parent
     return {
         "lock": lock(),
         "availability": sha(DEST / "availability.json"),
-        "format": 11,
+        "format": 12,
         "index": sha(DEST / "index.json"),
         "arch": arch,
         "entry_mode": entry_mode,
@@ -249,7 +249,7 @@ def checkpoint(path, net, opt, i, args, history):
     tmp = path.with_suffix(".tmp")
     torch.save(
         {
-            "version": 11,
+            "version": 12,
             "signature": signature(args["arch"], args["entry_mode"]),
             "step": i,
             "config": args,
@@ -268,7 +268,7 @@ def checkpoint(path, net, opt, i, args, history):
 
 def restore(path, net, opt, args, prefix):
     ck = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
-    assert ck.get("version") == 11 and ck["signature"] == signature(
+    assert ck.get("version") == 12 and ck["signature"] == signature(
         args["arch"], args["entry_mode"]
     )
     old = ck["config"]
@@ -330,7 +330,7 @@ REFERENCE_VAL = {
 PROBE_SEEDS = [73, 173, 273]
 
 
-def gate_dir(mode, seed, arch="base", entry_mode="dual"):
+def gate_dir(mode, seed, arch="base", entry_mode="xband"):
     contract(arch, entry_mode)
     if mode not in ("phys", "id") or not isinstance(seed, int):
         raise ValueError("Invalid gate configuration")
@@ -385,7 +385,7 @@ def partitions():
     return {p.name: sha(p) for p in sorted((DEST / "partitions").glob("*.json"))}
 
 
-def require_gate(mode, seed, arch="base", entry_mode="dual"):
+def require_gate(mode, seed, arch="base", entry_mode="xband"):
     if not __debug__:
         raise RuntimeError("Run without -O to enforce dataset and geometry checks")
     folder = gate_dir(mode, seed, arch, entry_mode)
@@ -394,7 +394,7 @@ def require_gate(mode, seed, arch="base", entry_mode="dual"):
         raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
     gate = read(result)
     if not (
-        gate.get("version") == 11
+        gate.get("version") == 12
         and gate.get("passed") is True
         and gate.get("updates") == 0
         and gate["descriptor"] == mode

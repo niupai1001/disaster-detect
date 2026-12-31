@@ -1,6 +1,7 @@
 """Joint Fourier observations, generated patch kernels and directed predictions."""
 
 import hashlib
+import math
 from copy import deepcopy
 
 import timm
@@ -43,6 +44,7 @@ def pool(v, s, ok):
 
 
 ARCHES = ("base", "scratch_wide", "shallow_phys")
+ENTRY_MODES = ("single", "dual", "xband")
 BASE_WIDTHS = (128, 256, 512, 1024)
 
 
@@ -193,41 +195,123 @@ class GraphAccel(LegacyGraph):
         return [t.clone() for t in y]
 
 
-class Entry(nn.Module):
-    """Joint descriptor -> full signed 4x4 kernels, shared over spatial locations."""
+class SoftRMS(nn.Module):
+    """Smooth zero-crossing-safe RMS normalization that preserves relative physical amplitude."""
 
-    def __init__(self, mode, dim=128, entry_mode="dual"):
+    def __init__(self, dim, floor=1.0):
         super().__init__()
+        self.floor = float(floor)
+        self.weight = nn.Parameter(torch.ones(dim))
+
+    def forward(self, x):
+        return (
+            x
+            * torch.rsqrt(x.square().mean(dim=-1, keepdim=True) + self.floor)
+            * self.weight
+        )
+
+
+def cholesky_solve_small(mat, rhs):
+    """Exact pure-PyTorch Cholesky solve for small SPD systems [..., K, K] x [..., K, D].
+
+    Avoids cuSOLVER host synchronization so it is strictly deterministic and CUDA-Graph-safe.
+    """
+    k = mat.shape[-1]
+    cols = []
+    for j in range(k):
+        v = mat[..., j:, j]
+        if j > 0:
+            prev_sub = torch.stack([cols[p][..., j - p :] for p in range(j)], dim=-1)
+            prev_j = torch.stack([cols[p][..., j - p] for p in range(j)], dim=-1)
+            v = v - (prev_sub * prev_j.unsqueeze(-2)).sum(-1)
+        diag = v[..., :1].clamp_min(1e-12).sqrt()
+        cols.append(torch.cat([diag, v[..., 1:] / diag], dim=-1))
+    ys = []
+    for i in range(k):
+        b = rhs[..., i, :]
+        if i > 0:
+            l_row = torch.stack([cols[p][..., i - p] for p in range(i)], dim=-1)
+            b = b - (l_row.unsqueeze(-1) * torch.stack(ys, dim=-2)).sum(-2)
+        ys.append(b / cols[i][..., :1])
+    xs = [None] * k
+    for i in range(k - 1, -1, -1):
+        b = ys[i]
+        if i < k - 1:
+            b = b - (
+                cols[i][..., 1:].unsqueeze(-1) * torch.stack(xs[i + 1 :], dim=-2)
+            ).sum(-2)
+        xs[i] = b / cols[i][..., :1]
+    return torch.stack(xs, dim=-2)
+
+
+class Entry(nn.Module):
+    """Joint descriptor -> signed 4x4 kernels, cross-band attention, and multi-direction aggregation."""
+
+    def __init__(self, mode, dim=128, entry_mode="xband"):
+        super().__init__()
+        if entry_mode not in ENTRY_MODES:
+            raise ValueError(entry_mode)
         self.operator = Operator(mode)
-        self.generate = nn.Linear(128, dim * 33, bias=False)
+        self.dim = dim
+        self.entry_mode = entry_mode
         self.register_buffer(
             "col_scale",
             torch.tensor([1.0] * 16 + [0.25] * 16 + [0.25]).view(1, 1, 1, 33),
             persistent=False,
         )
-        with torch.no_grad():
-            groups = [
-                nn.init.orthogonal_(torch.empty(dim * n, 128), gain=g).reshape(
-                    dim, n, 128
-                )
-                for n, g in ((16, 8.0), (16, 8.0), (1, 2.0))
-            ]
-            self.generate.weight.copy_(torch.cat(groups, 1).flatten(0, 1))
-        if entry_mode not in ("single", "dual"):
-            raise ValueError(entry_mode)
-        self.entry_mode = entry_mode
-        if entry_mode == "dual":
-            # generate is G_d. deepcopy preserves the entire single-mode RNG stream.
-            self.generate_mean = deepcopy(self.generate)
-            self.w0 = nn.Parameter(torch.zeros(dim, 16))
-        self.proj = nn.Linear(dim, dim, bias=False)
-        nn.init.eye_(self.proj.weight)
-        self.norm = nn.LayerNorm(dim)
+        if entry_mode == "xband":
+            self.d_band = 64
+            self.slots = 8
+            self.heads = 4
+            self.generate = nn.Linear(128, self.d_band * 33, bias=False)
+            with torch.no_grad():
+                bias_gain = 2.0 * math.sqrt(max(1.0, 128.0 / self.d_band))
+                groups = [
+                    nn.init.orthogonal_(
+                        torch.empty(self.d_band * n, 128), gain=g
+                    ).reshape(self.d_band, n, 128)
+                    for n, g in ((16, 8.0), (16, 8.0), (1, bias_gain))
+                ]
+                self.generate.weight.copy_(torch.cat(groups, 1).flatten(0, 1))
+            self.attn_norm = SoftRMS(self.d_band, floor=1.0)
+            self.qkv = nn.Linear(self.d_band, 3 * self.d_band, bias=False)
+            self.attn_out = nn.Linear(self.d_band, self.d_band, bias=False)
+            nn.init.orthogonal_(self.attn_out.weight, gain=0.25)
+            self.dist_log_scale = nn.Parameter(torch.zeros(()))
+            self.ffn_norm = SoftRMS(self.d_band, floor=1.0)
+            self.ffn1 = nn.Linear(self.d_band, 2 * self.d_band)
+            self.ffn2 = nn.Linear(2 * self.d_band, self.d_band)
+            nn.init.orthogonal_(self.ffn2.weight, gain=0.25)
+            nn.init.zeros_(self.ffn2.bias)
+            self.route = nn.Linear(128, self.slots - 1, bias=False)
+            nn.init.orthogonal_(self.route.weight, gain=1.0)
+            self.slot_norm = nn.LayerNorm(self.slots * self.d_band)
+            self.proj = nn.Linear(self.slots * self.d_band, dim, bias=False)
+            nn.init.orthogonal_(self.proj.weight)
+            self.norm = nn.LayerNorm(dim)
+        else:
+            self.d_band = dim
+            self.generate = nn.Linear(128, dim * 33, bias=False)
+            with torch.no_grad():
+                groups = [
+                    nn.init.orthogonal_(torch.empty(dim * n, 128), gain=g).reshape(
+                        dim, n, 128
+                    )
+                    for n, g in ((16, 8.0), (16, 8.0), (1, 2.0))
+                ]
+                self.generate.weight.copy_(torch.cat(groups, 1).flatten(0, 1))
+            if entry_mode == "dual":
+                # generate is G_d. deepcopy preserves the entire single-mode RNG stream.
+                self.generate_mean = deepcopy(self.generate)
+                self.w0 = nn.Parameter(torch.zeros(dim, 16))
+            self.proj = nn.Linear(dim, dim, bias=False)
+            nn.init.eye_(self.proj.weight)
+            self.norm = nn.LayerNorm(dim)
 
     def kernels(self, d, common=False):
         generate = self.generate_mean if common else self.generate
         w = (
-            generate(d * 0.125).unflatten(-1, (self.proj.out_features, 33))
+            generate(d * 0.125).unflatten(-1, (self.d_band, 33))
             * self.col_scale
         )
         # Centre across OUTPUT filters, never across pixels or input bands.
@@ -248,9 +332,10 @@ class Entry(nn.Module):
             (x, (~q & valid[..., None]).to(x.dtype), valid.unsqueeze(-1).to(x.dtype)),
             dim=-1,
         )
-        # Average the valid, signed channel contributions.
-        # No positive gate, band slots, per-band norm, or RGB backprojection.
-        if self.entry_mode == "dual":
+        if self.entry_mode == "xband":
+            with torch.autocast(x.device.type, enabled=False):
+                y = self.xband_response(x.float(), valid, d.float(), w.float(), reference)
+        elif self.entry_mode == "dual":
             with torch.autocast(x.device.type, enabled=False):
                 y = self.dual_response(
                     x.float(),
@@ -270,6 +355,70 @@ class Entry(nn.Module):
     @staticmethod
     def band_bmm(x, w):
         return torch.bmm(x.flatten(2), w.transpose(2, 3).flatten(1, 2))
+
+    def xband_response(self, a, valid, d, w, reference=False):
+        """Per-channel local conv -> physics-distance cross-band attention -> multi-slot ridge."""
+        n, l, b, _ = a.shape
+        if reference:
+            h = torch.einsum("npbs,nbks->npbk", a, w)
+        else:
+            h = (
+                torch.bmm(
+                    a.transpose(1, 2).reshape(n * b, l, 33),
+                    w.transpose(2, 3).reshape(n * b, 33, self.d_band),
+                )
+                .view(n, b, l, self.d_band)
+                .transpose(1, 2)
+            )
+        mask = valid[..., None].float()
+        h = h * mask
+
+        # Symmetric physics-distance attention bias in continuous joint Fourier space.
+        u = F.normalize(d, dim=-1)
+        dist_sq = (2.0 - 2.0 * (u @ u.mT)).clamp_min(0.0)
+        phys_bias = -0.5 * F.softplus(self.dist_log_scale) * dist_sq
+
+        hn = self.attn_norm(h)
+        q, k, v = (
+            self.qkv(hn)
+            .view(n, l, b, 3, self.heads, self.d_band // self.heads)
+            .permute(3, 0, 1, 4, 2, 5)
+            .unbind(0)
+        )
+        scores = (
+            torch.matmul(q, k.mT) * ((self.d_band // self.heads) ** -0.5)
+            + phys_bias[:, None, None]
+        )
+        has_any = valid.any(-1, keepdim=True)
+        safe_valid = valid | ~has_any
+        scores = scores.masked_fill(~safe_valid[:, :, None, None, :], -1e9)
+        z = (
+            torch.matmul(scores.softmax(dim=-1), v)
+            .transpose(-3, -2)
+            .reshape(n, l, b, self.d_band)
+        )
+        h = h + self.attn_out(z) * mask
+        h = h + self.ffn2(F.gelu(self.ffn1(self.ffn_norm(h)))) * mask
+
+        # Multi-direction physics-basis ridge aggregation (slot 0 = common mean, 1..K-1 = continuous axes).
+        phi_rest = self.route(d) / math.sqrt(self.slots - 1)
+        phi = F.normalize(
+            torch.cat([torch.ones_like(d[..., :1]), phi_rest], dim=-1), dim=-1
+        )
+        wt = valid.float() / valid.sum(-1, keepdim=True).clamp_min(1.0)
+        phi_w = phi[:, None] * wt[..., None]
+        gram = torch.matmul(phi_w.mT, phi[:, None])
+        lam = 1e-4 + gram.diagonal(dim1=-2, dim2=-1).sum(-1) / self.slots
+        mat = gram + lam[..., None, None] * torch.eye(
+            self.slots, device=gram.device, dtype=gram.dtype
+        )
+        rhs = torch.matmul(phi_w.mT, h)
+        if reference:
+            slots_feat = torch.linalg.solve(mat, rhs)
+        else:
+            slots_feat = cholesky_solve_small(mat, rhs)
+        slots_feat = slots_feat.flatten(-2) * has_any.float()
+        return self.slot_norm(slots_feat)
 
     def dual_response(self, a, valid, wd, wm, reference=False):
         # Invalid bands have all 33 entries zero, including the validity column.
@@ -299,7 +448,7 @@ class Encoder(nn.Module):
         input_mode="phys",
         backbone="swin_base",
         arch="base",
-        entry_mode="dual",
+        entry_mode="xband",
     ):
         super().__init__()
         assert backbone == "swin_base" and input_mode in ("phys", "id")
@@ -511,7 +660,7 @@ def value_loss(t, y, bs, details=False):
 
 class Model(nn.Module):
     def __init__(
-        self, pretrained=True, input_mode="phys", arch="base", entry_mode="dual"
+        self, pretrained=True, input_mode="phys", arch="base", entry_mode="xband"
     ):
         super().__init__()
         self.encoder = Encoder(pretrained, input_mode, arch=arch, entry_mode=entry_mode)

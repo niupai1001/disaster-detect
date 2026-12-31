@@ -1,5 +1,7 @@
 """QA-only valid tokens, equal weighting of scenes for both cosine metrics."""
 
+import math
+
 import torch
 from pd_here_stage73.diagnostics import erank
 from torch.nn import functional as F
@@ -439,6 +441,8 @@ def audit(enc, b, d, stats, name):
     index = int(q[0].sum((1, 2)).argmax())
     mask = q[0, index]
     x0 = one.x[0, index].double()
+    d0 = base[1][0].double()
+    w0 = w[0].double()
 
     def fn(delta):
         z = transform(
@@ -446,15 +450,7 @@ def audit(enc, b, d, stats, name):
         ).masked_fill(~mask, 0)
         valid = mask.any(-1, True)
         xv = torch.cat([z, ~mask & valid, valid], -1)
-        h = torch.einsum("bs,bks->k", xv, w[0].double()) / valid.sum()
-        entry = enc.entry
-        return F.layer_norm(
-            entry.proj.weight.double() @ h,
-            entry.norm.normalized_shape,
-            entry.norm.weight.double(),
-            entry.norm.bias.double(),
-            entry.norm.eps,
-        )
+        return _patch_entry_fp64(enc.entry, xv, valid, d0, w0)
 
     delta = torch.zeros(len(mask), dtype=torch.double, device=x0.device)
     jac = torch.autograd.functional.jacobian(fn, delta)
@@ -478,6 +474,93 @@ def audit(enc, b, d, stats, name):
         error=float((jac - fd).abs().max()),
     )
     return result
+
+
+def _patch_entry_fp64(entry, xv, valid, d0, w0):
+    valid_1d = valid.squeeze(-1)
+    if entry.entry_mode == "xband":
+        mask_f = valid_1d.double().unsqueeze(-1)
+        h = torch.einsum("bs,bks->bk", xv, w0) * mask_f
+        u = F.normalize(d0, dim=-1)
+        dist_sq = (2.0 - 2.0 * (u @ u.mT)).clamp_min(0.0)
+        phys_bias = -0.5 * F.softplus(entry.dist_log_scale.double()) * dist_sq
+
+        def soft_rms(t, mod):
+            return (
+                t
+                * torch.rsqrt(t.square().mean(dim=-1, keepdim=True) + mod.floor)
+                * mod.weight.double()
+            )
+
+        hn = soft_rms(h, entry.attn_norm)
+        nb = len(valid_1d)
+        dh = entry.d_band // entry.heads
+        qq, kk, vv = (
+            F.linear(hn, entry.qkv.weight.double())
+            .view(nb, 3, entry.heads, dh)
+            .permute(1, 2, 0, 3)
+            .unbind(0)
+        )
+        scores = torch.matmul(qq, kk.mT) * (dh ** -0.5) + phys_bias.unsqueeze(0)
+        has_any = valid_1d.any()
+        safe_valid = valid_1d | ~has_any
+        scores = scores.masked_fill(~safe_valid[None, None, :], -1e9)
+        z_attn = (
+            torch.matmul(scores.softmax(dim=-1), vv)
+            .transpose(0, 1)
+            .reshape(nb, entry.d_band)
+        )
+        h = h + F.linear(z_attn, entry.attn_out.weight.double()) * mask_f
+        hf = F.gelu(
+            F.linear(
+                soft_rms(h, entry.ffn_norm),
+                entry.ffn1.weight.double(),
+                entry.ffn1.bias.double(),
+            )
+        )
+        h = (
+            h
+            + F.linear(hf, entry.ffn2.weight.double(), entry.ffn2.bias.double())
+            * mask_f
+        )
+        phi_rest = F.linear(d0, entry.route.weight.double()) / math.sqrt(entry.slots - 1)
+        phi = F.normalize(
+            torch.cat([torch.ones_like(d0[..., :1]), phi_rest], dim=-1), dim=-1
+        )
+        wt = valid_1d.double() / valid_1d.double().sum().clamp_min(1.0)
+        phi_w = phi * wt.unsqueeze(-1)
+        gram = phi_w.mT @ phi
+        lam = 1e-4 + gram.diagonal().sum() / entry.slots
+        mat = gram + lam * torch.eye(entry.slots, device=gram.device, dtype=gram.dtype)
+        rhs = phi_w.mT @ h
+        slots_feat = torch.linalg.solve(mat, rhs).flatten() * has_any.double()
+        h = F.layer_norm(
+            slots_feat,
+            entry.slot_norm.normalized_shape,
+            entry.slot_norm.weight.double(),
+            entry.slot_norm.bias.double(),
+            entry.slot_norm.eps,
+        )
+    elif entry.entry_mode == "dual":
+        wm0 = entry.kernels(
+            d0.to(entry.generate.weight.dtype).unsqueeze(0), True
+        )[0].double()
+        count = valid_1d.double().sum().clamp_min(1.0)
+        mean = xv.sum(0) / count
+        support = valid_1d.double().unsqueeze(-1)
+        w0_c = entry.w0.double() - entry.w0.double().mean(0, keepdim=True)
+        common = torch.einsum("bs,bks->k", support * mean[None], wm0)
+        diff = torch.einsum("bs,bks->k", support * (xv - mean[None]), w0)
+        h = (common + diff) / count + F.linear(mean[:16], w0_c)
+    else:
+        h = torch.einsum("bs,bks->k", xv, w0) / valid.sum()
+    return F.layer_norm(
+        entry.proj.weight.double() @ h,
+        entry.norm.normalized_shape,
+        entry.norm.weight.double(),
+        entry.norm.bias.double(),
+        entry.norm.eps,
+    )
 
 
 def audit_ok(r):

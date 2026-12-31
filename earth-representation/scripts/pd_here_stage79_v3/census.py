@@ -207,7 +207,7 @@ def census():
     save(
         DEST / "index.json",
         dict(
-            version=11,
+            version=12,
             eligible=m["eligible"],
             changes=changes,
             clock={i: o["_clock"] for i, o in d.obs.items()},
@@ -216,7 +216,7 @@ def census():
     save(
         DEST / "census.json",
         {
-            "version": 11,
+            "version": 12,
             "platforms": platforms,
             "processing": audit_processing(states),
             "center_mismatches": 0,

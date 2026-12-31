@@ -168,7 +168,7 @@ def cache(task, split):
     if records.exists():
         audit = json.loads(records.read_bytes())
         if (
-            audit["version"] == 11
+            audit["version"] == 12
             and audit["split"] == split
             and audit["task"] == task
             and audit["reader"]
@@ -233,7 +233,7 @@ def cache(task, split):
     save(
         records,
         dict(
-            version=11,
+            version=12,
             split=split,
             task=task,
             sources=sources,
