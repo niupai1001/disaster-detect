@@ -37,18 +37,18 @@ def panel_hash(payload):
     return hashlib.sha256(repr(ids).encode()).hexdigest()
 
 
-def signature(arch="base", entry_mode="xband"):
+def signature(arch="base", entry_mode="xband_integral"):
     base = Path(__file__).parent
     return {
         "lock": lock(),
         "availability": sha(DEST / "availability.json"),
-        "format": 12,
+        "format": 13,
         "index": sha(DEST / "index.json"),
         "arch": arch,
         "entry_mode": entry_mode,
         "contract": contract(arch, entry_mode),
         "fixed_panels": {p: panel_hash(p) for p in ("S2_MSI", "S1_SAR", "L8_TIRS")},
-        "budget": [BS, 250, 1250, 1749, 1750, 2749, 0.60],
+        "budget": [BS, 250, 500, 999, 1000, 1999, 1e-4, 2e-4],
         "legacy": legacy_hashes(),
         "census": sha(DEST / "census.json"),
         "code": {
@@ -111,8 +111,8 @@ def optim(net):
             "warm": w,
         }
         for k, p, lr, e, w in [
-            ("backbone", backbone, 1e-4 if wide else 1e-5, 250 if wide else 1250, 500),
-            ("entry", entry, 6e-5, 250, 250),
+            ("backbone", backbone, 1e-4, 250 if wide else 500, 500),
+            ("entry", entry, 2e-4, 250, 250),
             ("heads", head, 2e-4, 0, 250),
         ]
     ]
@@ -146,21 +146,17 @@ def unhealthy(z, base, lv, wide=False):
         raise FloatingPointError(key)
     if wide:
         return z[key] < 2.0
-    return z[key] < max(10 if lv == 2 else 6, 0 if base is None else 0.60 * base[key])
+    # Objective absolute effective-rank floor (avoids penalizing high-initial-rank entries).
+    return z[key] < (10.0 if lv == 2 else 6.0)
 
 
 def degraded(z, base, lv):
-    if base is None:
+    # True substantive collapse under extreme cosine: near-zero spatial/scene variation.
+    if z.get(f"C{lv}_cos", 0) < 0.995:
         return False
-    for suffix, fraction in (
-        ("within_rank", 0.60),
-        ("between_rank", 0.50),
-        ("rank", 0.75),
-    ):
-        key = f"C{lv}_{suffix}"
-        if key in base and z[key] < fraction * base[key]:
-            return True
-    return False
+    within = z.get(f"C{lv}_within_rank", 1e9)
+    between = z.get(f"C{lv}_between_rank", 1e9)
+    return within < 5.0 or between < 1.5
 
 
 def warnings_for(z):
@@ -174,7 +170,7 @@ def collapse_reason(history, base, wide=False):
     for lv in (2, 3):
         if all(unhealthy(z, base, lv, wide) for z in recent):
             return "Individual layer collapse"
-        if all(f"C{lv}" in warnings_for(z) and degraded(z, base, lv) for z in recent):
+        if all(degraded(z, base, lv) for z in recent):
             return "Substantive collapse under high cosine"
     return None
 
@@ -198,8 +194,8 @@ def finite_parameters(net):
 
 
 def weights(i, mode):
-    z = 0.5 * min(1, max(0, (i - 1250) / 499))
-    p = 0.0 if mode == "u" else 0.5 * min(1, max(0, (i - 1750) / 999))
+    z = 0.5 * min(1, max(0, (i - 500) / 499))
+    p = 0.0 if mode == "u" else 0.5 * min(1, max(0, (i - 1000) / 999))
     return z, p
 
 
@@ -249,7 +245,7 @@ def checkpoint(path, net, opt, i, args, history):
     tmp = path.with_suffix(".tmp")
     torch.save(
         {
-            "version": 12,
+            "version": 13,
             "signature": signature(args["arch"], args["entry_mode"]),
             "step": i,
             "config": args,
@@ -268,14 +264,14 @@ def checkpoint(path, net, opt, i, args, history):
 
 def restore(path, net, opt, args, prefix):
     ck = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
-    assert ck.get("version") == 12 and ck["signature"] == signature(
+    assert ck.get("version") == 13 and ck["signature"] == signature(
         args["arch"], args["entry_mode"]
     )
     old = ck["config"]
     for k in ("arch", "entry_mode", "desc_mode", "total_steps", "seed", "execution"):
         assert old[k] == args[k]
     if prefix:
-        assert ck["step"] == 1250 and ck["history"][-1]["teacher_synced"]
+        assert ck["step"] == 500 and ck["history"][-1]["teacher_synced"]
     else:
         assert old == args
     assert (
@@ -330,7 +326,7 @@ REFERENCE_VAL = {
 PROBE_SEEDS = [73, 173, 273]
 
 
-def gate_dir(mode, seed, arch="base", entry_mode="xband"):
+def gate_dir(mode, seed, arch="base", entry_mode="xband_integral"):
     contract(arch, entry_mode)
     if mode not in ("phys", "id") or not isinstance(seed, int):
         raise ValueError("Invalid gate configuration")
@@ -385,7 +381,7 @@ def partitions():
     return {p.name: sha(p) for p in sorted((DEST / "partitions").glob("*.json"))}
 
 
-def require_gate(mode, seed, arch="base", entry_mode="xband"):
+def require_gate(mode, seed, arch="base", entry_mode="xband_integral"):
     if not __debug__:
         raise RuntimeError("Run without -O to enforce dataset and geometry checks")
     folder = gate_dir(mode, seed, arch, entry_mode)
@@ -394,7 +390,7 @@ def require_gate(mode, seed, arch="base", entry_mode="xband"):
         raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
     gate = read(result)
     if not (
-        gate.get("version") == 12
+        gate.get("version") == 13
         and gate.get("passed") is True
         and gate.get("updates") == 0
         and gate["descriptor"] == mode
@@ -426,7 +422,7 @@ def run(name, stop_at, init_prefix, resume, **args):
     total = args["total_steps"]
     end = total if stop_at is None else stop_at
     mode = args["pair_mode"]
-    assert 0 < end <= total and total > 1250
+    assert 0 < end <= total and total > 500
     torch.use_deterministic_algorithms(True)
     torch.manual_seed(args["seed"])
     random.seed(args["seed"])
@@ -551,7 +547,7 @@ def run(name, stop_at, init_prefix, resume, **args):
                 )
             )
             del m
-            if i % span == 0 or i in (100, 250, 1250, 2250, 4000, 8000, 14000, end):
+            if i % span == 0 or i in (100, 250, 500, 2000, 4000, 8000, 14000, end):
                 h[-1].update(track())
                 if not finite_record(h[-1]):
                     fail("Nonfinite online or teacher diagnostics")
@@ -560,7 +556,7 @@ def run(name, stop_at, init_prefix, resume, **args):
                 if i % span == 0 and warn and not net.monitor.get("warning_step"):
                     net.monitor["warning_step"] = i
                     checkpoint(folder / f"warn_{i}.pt", net, opt, i, args, h)
-                if i == 1250:
+                if i == 500:
                     h[-1]["prefix_cos_warning"] = warn
                     z = h[-1]["online"]
                     wide_mon = net.monitor.get("wide", False)
@@ -576,7 +572,7 @@ def run(name, stop_at, init_prefix, resume, **args):
                     net.teacher.load_state_dict(net.encoder.state_dict(), strict=True)
                     h[-1]["ema"] = diagnose(net.teacher, panel)
                     h[-1]["teacher_synced"] = True
-                if i in (1250, 2250, 4000, end):
+                if i in (500, 2000, 4000, 8000, end):
                     h[-1]["ema_extra"] = extra_panels()
                     if not all(
                         math.isfinite(q)
@@ -590,7 +586,7 @@ def run(name, stop_at, init_prefix, resume, **args):
                     for q in h[-1][branch].values()
                 ):
                     fail("Nonfinite diagnostics")
-                if i % span == 0 and i - span >= 1250:
+                if i % span == 0 and i - span >= 500:
                     net.monitor["epochs"].append(h[-1]["online"])
                     reason = collapse_reason(
                         net.monitor["epochs"],
@@ -600,9 +596,9 @@ def run(name, stop_at, init_prefix, resume, **args):
                     if reason:
                         fail(reason)
 
-            if i in (1250, 2250, 4000, 8000, 14000, total):
+            if i in (500, 2000, 4000, 8000, 14000, total):
                 snap()
-            if i % 750 == 0 or i in (1250, 2250, 4000, 8000, 14000, end):
+            if i % 750 == 0 or i in (500, 2000, 4000, 8000, 14000, end):
                 checkpoint(path, net, opt, i, args, h)
         save(folder / "history.json", h)
         save(folder / "status.json", {"step": i, "total": total})

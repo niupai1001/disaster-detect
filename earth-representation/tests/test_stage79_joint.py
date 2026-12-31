@@ -343,7 +343,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 12 and meta["step"] == 0
+    assert meta["version"] == 13 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -424,9 +424,9 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
-        "version": 12,
+        "version": 13,
         "arch": "base",
-        "entry_mode": "xband",
+        "entry_mode": "xband_integral",
         "passed": True,
         "seed": 73,
         "export_sha": sha(file),
@@ -452,8 +452,9 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
 
 
 def test_budget_warmup_and_modes():
-    assert runtime.weights(0, "u") == runtime.weights(1250, "j_cj") == (0, 0)
-    assert runtime.weights(1750, "j_cj") == (0.5, 0)
+    assert runtime.weights(0, "u") == runtime.weights(500, "j_cj") == (0, 0)
+    assert runtime.weights(1000, "j_cj") == (0.5, 0)
+    assert runtime.weights(2000, "j_cj") == (0.5, 0.5)
     assert runtime.weights(4000, "j_cj") == (0.5, 0.5)
     assert runtime.weights(4000, "u") == (0.5, 0)
 
@@ -596,13 +597,16 @@ def test_physical_mean_local():
 
 def test_independent_monitor():
     base = dict(C2_rank=30, C3_rank=20)
-    a = dict(C2_rank=17, C3_rank=21)
-    b = dict(C2_rank=22, C3_rank=10)
+    a = dict(C2_rank=9.5, C3_rank=21)
+    b = dict(C2_rank=22, C3_rank=5.5)
     for r in (a, b):
         assert runtime.collapsed([r] * 3, base)
         assert not runtime.collapsed([r, r, base], base)
     assert not runtime.collapsed([a, b, a, b], base)
     assert runtime.collapsed([a, b] + [b, b], base)
+    # High-initial-rank model dipping to 12.5 stays healthy above absolute floor 6.0.
+    ok_dip = dict(C2_rank=16.0, C3_rank=12.5, C3_within_rank=20.0, C3_between_rank=3.5, C3_cos=0.982)
+    assert not runtime.collapsed([ok_dip] * 3, base)
     with pytest.raises(FloatingPointError):
         runtime.unhealthy(dict(C2_rank=float("nan")), base, 2)
 
@@ -813,7 +817,7 @@ def test_exclusion_and_h1_rows(monkeypatch):
     assert {r["dt_days"] for r in report["records"]} == {0, 1}
 
 
-@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9, 10])
+@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9, 10, 11, 12])
 def test_legacy_cannot_load(tmp_path, legacy):
     ck = tmp_path / "old.pt"
     torch.save(
@@ -865,7 +869,7 @@ def test_auxiliary_stokes(tmp_path):
 
 @pytest.mark.parametrize("dim", [128, 256])
 def test_isotropic(dim):
-    for mode in ("single", "xband"):
+    for mode in ("single", "xband_integral"):
         e = Entry("phys", dim, entry_mode=mode)
         g = e.generate.weight.view(e.d_band, 33, 128)
         assert g[:, :16].sum(1).norm(dim=1).gt(0).all()
@@ -951,7 +955,7 @@ def test_architectures(tmp_path, monkeypatch):
     assert gs["heads"]["lr"] == pytest.approx(2e-4)
     assert not gs["entry"]["active"] and not gs["backbone"]["active"]
     runtime.schedule(opt, 499, 4000)
-    assert gs["entry"]["active"] and gs["entry"]["lr"] == pytest.approx(6e-5)
+    assert gs["entry"]["active"] and gs["entry"]["lr"] == pytest.approx(2e-4)
     assert gs["backbone"]["active"] and gs["backbone"]["lr"] == pytest.approx(
         1e-4 * 249 / 499
     )
@@ -961,10 +965,11 @@ def test_architectures(tmp_path, monkeypatch):
     assert all(g["active"] and g["lr"] == pytest.approx(0.0) for g in opt.param_groups)
     base_opt = runtime.optim(Model(False, arch="base"))
     bg = by_name(base_opt)
-    runtime.schedule(base_opt, 1249, 4000)
-    assert bg["entry"]["active"] and not bg["backbone"]["active"]
-    runtime.schedule(base_opt, 1749, 4000)
-    assert bg["backbone"]["active"] and bg["backbone"]["lr"] == pytest.approx(1e-5)
+    runtime.schedule(base_opt, 499, 4000)
+    assert bg["entry"]["active"] and bg["entry"]["lr"] == pytest.approx(2e-4)
+    assert not bg["backbone"]["active"]
+    runtime.schedule(base_opt, 999, 4000)
+    assert bg["backbone"]["active"] and bg["backbone"]["lr"] == pytest.approx(1e-4)
     assert (
         ev.validation_path(tmp_path / "ema_20.pt", 20).name
         == "ema_20_val_scorecard.json"
@@ -1006,7 +1011,9 @@ def test_absolute_monitor():
     z = dict(C2_rank=11, C3_rank=7, C2_cos=0.96, C3_cos=0.96)
     assert not runtime.collapsed([z] * 3, None)
     assert not runtime.collapsed([dict(z, C3_cos=0.97)] * 3, None)
-    assert runtime.collapsed([z] * 3, dict(C2_rank=40, C3_rank=20))
+    assert not runtime.collapsed([z] * 3, dict(C2_rank=40, C3_rank=20))
+    assert runtime.collapsed([dict(z, C2_rank=9.5)] * 3, dict(C2_rank=40, C3_rank=20))
+    assert runtime.collapsed([dict(z, C3_rank=5.5)] * 3, dict(C2_rank=40, C3_rank=20))
     w_ok = dict(C2_rank=3.1, C3_rank=2.8, C2_cos=0.48, C3_cos=0.51)
     assert not runtime.collapsed([w_ok] * 3, dict(C2_rank=3.9, C3_rank=4.8), wide=True)
     assert runtime.collapsed(
@@ -1097,7 +1104,7 @@ def test_equivalent_encoders_and_optimizer():
     assert (group["start"], group["warm"], group["peak"], group["weight_decay"]) == (
         250,
         250,
-        6e-5,
+        2e-4,
         0.04,
     )
     assert set(net.encoder.entry.parameters()) <= set(group["params"])
@@ -1217,23 +1224,24 @@ def test_processing_support_without_neural_offset():
 
 
 def test_high_cosine_requires_sustained_information_loss():
-    base = dict(C2_rank=20, C3_rank=20, C3_within_rank=10, C3_between_rank=6)
-    warn = dict(base, C3_cos=0.97)
+    base = dict(C2_rank=25, C3_rank=25, C3_within_rank=20, C3_between_rank=8)
+    warn = dict(base, C3_rank=12.5, C3_cos=0.982)
     assert runtime.warnings_for(warn) == ["C3"]
     assert not runtime.collapsed([warn] * 3, base)
-    for key, val in (("C3_rank", 14), ("C3_within_rank", 5), ("C3_between_rank", 2)):
-        bad = dict(warn, **{key: val})
+    for key, val in (("C3_within_rank", 4.5), ("C3_between_rank", 1.2)):
+        bad = dict(warn, C3_cos=0.996, **{key: val})
         assert (
             runtime.collapse_reason([bad] * 3, base)
             == "Substantive collapse under high cosine"
         )
         assert not runtime.collapsed([bad, warn, bad], base)
-    assert runtime.collapsed([dict(base, C2_rank=11)] * 3, base)
+    assert runtime.collapsed([dict(base, C2_rank=9.5)] * 3, base)
+    assert runtime.collapsed([dict(base, C3_rank=5.5)] * 3, base)
     assert not runtime.finite_record({"aux": [1.0, float("nan")]})
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA Graph requires CUDA")
-@pytest.mark.parametrize("mode", ["single", "dual", "xband"])
+@pytest.mark.parametrize("mode", ["single", "dual", "xband_integral"])
 def test_entry_cuda_replay_and_eager(mode):
     # The full GraphAccel/backbone and all objectives are also checked in the real gate.
     e = Entry("phys", entry_mode=mode).cuda()
@@ -1247,8 +1255,8 @@ def test_entry_cuda_replay_and_eager(mode):
         e.zero_grad(set_to_none=True)
         d.grad = None
         wd = e.kernels(d)
-        if mode == "xband":
-            z = e.xband_response(a, valid, d, wd)
+        if mode == "xband_integral":
+            z = e.xband_integral_response(a, valid, d, wd)
         elif mode == "dual":
             z = e.dual_response(a, valid, wd, e.kernels(d, True))
         else:
@@ -1281,19 +1289,27 @@ def test_entry_cuda_replay_and_eager(mode):
     torch.cuda.current_stream().wait_stream(stream)
 
 
-def test_xband_cholesky_reference_permutation_and_edges():
-    from pd_here_stage79_v3.model import cholesky_solve_small
+def test_xband_integral_no_ridge_shared_rng_permutation_and_edges():
+    from pd_here_stage79_v3 import model as m_mod
 
-    # 1. Exact small-SPD Cholesky matches torch.linalg.solve
-    a_mat = torch.randn(3, 17, 8, 8)
-    mat = a_mat @ a_mat.mT + 0.25 * torch.eye(8)
-    rhs = torch.randn(3, 17, 8, 64)
-    torch.testing.assert_close(
-        cholesky_solve_small(mat, rhs), torch.linalg.solve(mat, rhs), atol=1e-5, rtol=1e-5
-    )
+    # 1. Permanently verify zero 8-slot ridge regression remnants
+    assert not hasattr(m_mod, "cholesky_solve_small")
+    e = Entry("phys", entry_mode="xband_integral")
+    for forbidden in ("route", "slots", "slot_norm"):
+        assert not hasattr(e, forbidden)
 
-    # 2. Reference vs fast path, permutation invariance, partial/empty masks
-    e = Entry("phys", entry_mode="xband")
+    # 2. Byte-for-byte identical shared initialization between single and xband_integral
+    torch.manual_seed(73)
+    m_single = Model(False, "phys", "base", "single")
+    torch.manual_seed(73)
+    m_xband = Model(False, "phys", "base", "xband_integral")
+    sd_s = m_single.state_dict()
+    sd_x = m_xband.state_dict()
+    shared_keys = [k for k in sd_s if k in sd_x]
+    assert len(shared_keys) == len(sd_s)
+    assert all(torch.equal(sd_s[k], sd_x[k]) for k in shared_keys)
+
+    # 3. Reference vs fast path, permutation invariance, partial/empty masks, zero-init uniform integral
     valid = torch.ones(2, 13, 6, dtype=torch.bool)
     valid[:, :, 2] = False
     valid[:, 1::2, 4:] = False
@@ -1301,15 +1317,28 @@ def test_xband_cholesky_reference_permutation_and_edges():
     a = torch.randn(2, 13, 6, 33) * valid[..., None]
     d = torch.randn(2, 6, 128)
     w = e.kernels(d)
-    z = e.xband_response(a, valid, d, w, reference=False)
-    ref = e.xband_response(a, valid, d, w, reference=True)
+    z = e.xband_integral_response(a, valid, d, w, reference=False)
+    ref = e.xband_integral_response(a, valid, d, w, reference=True)
     torch.testing.assert_close(z, ref, atol=2e-5, rtol=2e-5)
     ix = torch.randperm(6)
-    perm = e.xband_response(a[:, :, ix], valid[:, :, ix], d[:, ix], w[:, ix])
+    perm = e.xband_integral_response(a[:, :, ix], valid[:, :, ix], d[:, ix], w[:, ix])
     torch.testing.assert_close(z, perm, atol=2e-5, rtol=2e-5)
-    assert torch.isfinite(z).all()
+    assert torch.isfinite(z).all() and (z[:, ::4] == 0).all()
 
-    # 3. Single-band (TIRS) and dual-pol SAR smooth behavior + all grads finite & nonzero
+    # 4. Nonzero gate weights preserve permutation invariance and change output
+    with torch.no_grad():
+        e.gate_z.weight.normal_(0.0, 0.1)
+        e.gate_d.weight.normal_(0.0, 0.1)
+    z_g = e.xband_integral_response(a, valid, d, w, reference=False)
+    perm_g = e.xband_integral_response(a[:, :, ix], valid[:, :, ix], d[:, ix], w[:, ix])
+    torch.testing.assert_close(z_g, perm_g, atol=2e-5, rtol=2e-5)
+    assert not torch.allclose(z, z_g)
+    # Reset gates to zero-init for gradient test
+    with torch.no_grad():
+        e.gate_z.weight.zero_()
+        e.gate_d.weight.zero_()
+
+    # 5. Single-band (TIRS), dual-pol SAR, and optical forward + all grads finite & nonzero (including gate_z/gate_d at zero init!)
     for v_obs in (view(thermal()), view(radar()), view()):
         b = pack(v_obs)
         tok, ok, desc = e(b)
@@ -1318,7 +1347,6 @@ def test_xband_cholesky_reference_permutation_and_edges():
             kw = e.kernels(desc).detach().flatten(2)
             assert float(torch.nn.functional.cosine_similarity(kw[:, 0], kw[:, 1]).abs().item()) < 0.7
 
-    # 4. Cross-band coupling & all parameters live on backward (optical + radar)
     e.zero_grad(set_to_none=True)
     b_opt = pack(view())
     tok_opt, _, _ = e(b_opt)
@@ -1334,14 +1362,14 @@ def test_xband_cholesky_reference_permutation_and_edges():
     ]
     assert not dead, dead
 
-    # 5. Modifying band 1 wavelength changes physics-distance bias and output
+    # 6. Modifying band 1 wavelength changes physics-distance bias and output
     v0 = view((Band(sensor(0.56, 0.03, 10)), Band(sensor(0.665, 0.03, 10))))
     v1 = replace(v0, bands=(v0.bands[0], Band(sensor(2.19, 0.03, 10))))
     with torch.no_grad():
         assert not torch.allclose(e(pack(v0))[0], e(pack(v1))[0])
 
 
-@pytest.mark.parametrize("mode", ["single", "dual", "xband"])
+@pytest.mark.parametrize("mode", ["single", "dual", "xband_integral"])
 def test_audit_patch_entry_fp64_matches_forward_and_fd(mode):
     from pd_here_stage79_v3.data import transform
     from pd_here_stage79_v3.health import _patch_entry_fp64
@@ -1350,6 +1378,10 @@ def test_audit_patch_entry_fp64_matches_forward_and_fd(mode):
     if mode == "dual":
         with torch.no_grad():
             e.w0.normal_(0.0, 0.05)
+    elif mode == "xband_integral":
+        with torch.no_grad():
+            e.gate_z.weight.normal_(0.0, 0.05)
+            e.gate_d.weight.normal_(0.0, 0.05)
     for v_obs in (view(thermal()), view(radar()), view()):
         b = pack(v_obs)
         with torch.no_grad():

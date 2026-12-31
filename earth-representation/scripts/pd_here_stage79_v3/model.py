@@ -44,7 +44,7 @@ def pool(v, s, ok):
 
 
 ARCHES = ("base", "scratch_wide", "shallow_phys")
-ENTRY_MODES = ("single", "dual", "xband")
+ENTRY_MODES = ("single", "dual", "xband_integral")
 BASE_WIDTHS = (128, 256, 512, 1024)
 
 
@@ -211,102 +211,56 @@ class SoftRMS(nn.Module):
         )
 
 
-def cholesky_solve_small(mat, rhs):
-    """Exact pure-PyTorch Cholesky solve for small SPD systems [..., K, K] x [..., K, D].
-
-    Avoids cuSOLVER host synchronization so it is strictly deterministic and CUDA-Graph-safe.
-    """
-    k = mat.shape[-1]
-    cols = []
-    for j in range(k):
-        v = mat[..., j:, j]
-        if j > 0:
-            prev_sub = torch.stack([cols[p][..., j - p :] for p in range(j)], dim=-1)
-            prev_j = torch.stack([cols[p][..., j - p] for p in range(j)], dim=-1)
-            v = v - (prev_sub * prev_j.unsqueeze(-2)).sum(-1)
-        diag = v[..., :1].clamp_min(1e-12).sqrt()
-        cols.append(torch.cat([diag, v[..., 1:] / diag], dim=-1))
-    ys = []
-    for i in range(k):
-        b = rhs[..., i, :]
-        if i > 0:
-            l_row = torch.stack([cols[p][..., i - p] for p in range(i)], dim=-1)
-            b = b - (l_row.unsqueeze(-1) * torch.stack(ys, dim=-2)).sum(-2)
-        ys.append(b / cols[i][..., :1])
-    xs = [None] * k
-    for i in range(k - 1, -1, -1):
-        b = ys[i]
-        if i < k - 1:
-            b = b - (
-                cols[i][..., 1:].unsqueeze(-1) * torch.stack(xs[i + 1 :], dim=-2)
-            ).sum(-2)
-        xs[i] = b / cols[i][..., :1]
-    return torch.stack(xs, dim=-2)
-
-
 class Entry(nn.Module):
-    """Joint descriptor -> signed 4x4 kernels, cross-band attention, and multi-direction aggregation."""
+    """Joint descriptor -> signed 4x4 kernels, cross-band attention, and continuous integral aggregation."""
 
-    def __init__(self, mode, dim=128, entry_mode="xband"):
+    def __init__(self, mode, dim=128, entry_mode="xband_integral"):
         super().__init__()
         if entry_mode not in ENTRY_MODES:
             raise ValueError(entry_mode)
         self.operator = Operator(mode)
         self.dim = dim
+        self.d_band = dim
         self.entry_mode = entry_mode
         self.register_buffer(
             "col_scale",
             torch.tensor([1.0] * 16 + [0.25] * 16 + [0.25]).view(1, 1, 1, 33),
             persistent=False,
         )
-        if entry_mode == "xband":
-            self.d_band = 64
-            self.slots = 8
-            self.heads = 4
-            self.generate = nn.Linear(128, self.d_band * 33, bias=False)
-            with torch.no_grad():
-                bias_gain = 2.0 * math.sqrt(max(1.0, 128.0 / self.d_band))
-                groups = [
-                    nn.init.orthogonal_(
-                        torch.empty(self.d_band * n, 128), gain=g
-                    ).reshape(self.d_band, n, 128)
-                    for n, g in ((16, 8.0), (16, 8.0), (1, bias_gain))
-                ]
-                self.generate.weight.copy_(torch.cat(groups, 1).flatten(0, 1))
-            self.attn_norm = SoftRMS(self.d_band, floor=1.0)
-            self.qkv = nn.Linear(self.d_band, 3 * self.d_band, bias=False)
-            self.attn_out = nn.Linear(self.d_band, self.d_band, bias=False)
-            nn.init.orthogonal_(self.attn_out.weight, gain=0.25)
-            self.dist_log_scale = nn.Parameter(torch.zeros(()))
-            self.ffn_norm = SoftRMS(self.d_band, floor=1.0)
-            self.ffn1 = nn.Linear(self.d_band, 2 * self.d_band)
-            self.ffn2 = nn.Linear(2 * self.d_band, self.d_band)
-            nn.init.orthogonal_(self.ffn2.weight, gain=0.25)
-            nn.init.zeros_(self.ffn2.bias)
-            self.route = nn.Linear(128, self.slots - 1, bias=False)
-            nn.init.orthogonal_(self.route.weight, gain=1.0)
-            self.slot_norm = nn.LayerNorm(self.slots * self.d_band)
-            self.proj = nn.Linear(self.slots * self.d_band, dim, bias=False)
-            nn.init.orthogonal_(self.proj.weight)
-            self.norm = nn.LayerNorm(dim)
-        else:
-            self.d_band = dim
-            self.generate = nn.Linear(128, dim * 33, bias=False)
-            with torch.no_grad():
-                groups = [
-                    nn.init.orthogonal_(torch.empty(dim * n, 128), gain=g).reshape(
-                        dim, n, 128
-                    )
-                    for n, g in ((16, 8.0), (16, 8.0), (1, 2.0))
-                ]
-                self.generate.weight.copy_(torch.cat(groups, 1).flatten(0, 1))
-            if entry_mode == "dual":
-                # generate is G_d. deepcopy preserves the entire single-mode RNG stream.
-                self.generate_mean = deepcopy(self.generate)
-                self.w0 = nn.Parameter(torch.zeros(dim, 16))
-            self.proj = nn.Linear(dim, dim, bias=False)
-            nn.init.eye_(self.proj.weight)
-            self.norm = nn.LayerNorm(dim)
+        self.generate = nn.Linear(128, dim * 33, bias=False)
+        with torch.no_grad():
+            groups = [
+                nn.init.orthogonal_(torch.empty(dim * n, 128), gain=g).reshape(
+                    dim, n, 128
+                )
+                for n, g in ((16, 8.0), (16, 8.0), (1, 2.0))
+            ]
+            self.generate.weight.copy_(torch.cat(groups, 1).flatten(0, 1))
+        if entry_mode == "dual":
+            # generate is G_d. deepcopy preserves the entire single-mode RNG stream.
+            self.generate_mean = deepcopy(self.generate)
+            self.w0 = nn.Parameter(torch.zeros(dim, 16))
+        self.proj = nn.Linear(dim, dim, bias=False)
+        nn.init.eye_(self.proj.weight)
+        self.norm = nn.LayerNorm(dim)
+        if entry_mode == "xband_integral":
+            # Isolate cross-band init RNG so all shared encoder/head tensors match single mode byte-for-byte.
+            with torch.random.fork_rng(devices=[]):
+                self.heads = 4
+                self.attn_norm = SoftRMS(dim, floor=1.0)
+                self.qkv = nn.Linear(dim, 3 * dim, bias=False)
+                self.attn_out = nn.Linear(dim, dim, bias=False)
+                nn.init.orthogonal_(self.attn_out.weight, gain=0.25)
+                self.dist_log_scale = nn.Parameter(torch.zeros(()))
+                self.ffn_norm = SoftRMS(dim, floor=1.0)
+                self.ffn1 = nn.Linear(dim, 2 * dim)
+                self.ffn2 = nn.Linear(2 * dim, dim)
+                nn.init.orthogonal_(self.ffn2.weight, gain=0.25)
+                nn.init.zeros_(self.ffn2.bias)
+                self.gate_z = nn.Linear(dim, dim, bias=False)
+                self.gate_d = nn.Linear(128, dim, bias=False)
+                nn.init.zeros_(self.gate_z.weight)
+                nn.init.zeros_(self.gate_d.weight)
 
     def kernels(self, d, common=False):
         generate = self.generate_mean if common else self.generate
@@ -332,9 +286,11 @@ class Entry(nn.Module):
             (x, (~q & valid[..., None]).to(x.dtype), valid.unsqueeze(-1).to(x.dtype)),
             dim=-1,
         )
-        if self.entry_mode == "xband":
+        if self.entry_mode == "xband_integral":
             with torch.autocast(x.device.type, enabled=False):
-                y = self.xband_response(x.float(), valid, d.float(), w.float(), reference)
+                y = self.xband_integral_response(
+                    x.float(), valid, d.float(), w.float(), reference
+                )
         elif self.entry_mode == "dual":
             with torch.autocast(x.device.type, enabled=False):
                 y = self.dual_response(
@@ -356,8 +312,8 @@ class Entry(nn.Module):
     def band_bmm(x, w):
         return torch.bmm(x.flatten(2), w.transpose(2, 3).flatten(1, 2))
 
-    def xband_response(self, a, valid, d, w, reference=False):
-        """Per-channel local conv -> physics-distance cross-band attention -> multi-slot ridge."""
+    def xband_integral_response(self, a, valid, d, w, reference=False):
+        """Per-channel local conv -> physics-distance cross-band attention -> continuous softmax integral."""
         n, l, b, _ = a.shape
         if reference:
             h = torch.einsum("npbs,nbks->npbk", a, w)
@@ -400,25 +356,12 @@ class Entry(nn.Module):
         h = h + self.attn_out(z) * mask
         h = h + self.ffn2(F.gelu(self.ffn1(self.ffn_norm(h)))) * mask
 
-        # Multi-direction physics-basis ridge aggregation (slot 0 = common mean, 1..K-1 = continuous axes).
-        phi_rest = self.route(d) / math.sqrt(self.slots - 1)
-        phi = F.normalize(
-            torch.cat([torch.ones_like(d[..., :1]), phi_rest], dim=-1), dim=-1
-        )
-        wt = valid.float() / valid.sum(-1, keepdim=True).clamp_min(1.0)
-        phi_w = phi[:, None] * wt[..., None]
-        gram = torch.matmul(phi_w.mT, phi[:, None])
-        lam = 1e-4 + gram.diagonal(dim1=-2, dim2=-1).sum(-1) / self.slots
-        mat = gram + lam[..., None, None] * torch.eye(
-            self.slots, device=gram.device, dtype=gram.dtype
-        )
-        rhs = torch.matmul(phi_w.mT, h)
-        if reference:
-            slots_feat = torch.linalg.solve(mat, rhs)
-        else:
-            slots_feat = cholesky_solve_small(mat, rhs)
-        slots_feat = slots_feat.flatten(-2) * has_any.float()
-        return self.slot_norm(slots_feat)
+        # Zero-init per-dimension physics+content continuous normalized integral over visible bands.
+        hg = h * torch.rsqrt(h.square().mean(dim=-1, keepdim=True) + 1.0)
+        logits = self.gate_z(hg) + self.gate_d(d * 0.125)[:, None]
+        logits = logits.masked_fill(~safe_valid[..., None], -1e9)
+        alpha = logits.softmax(dim=2) * mask
+        return (alpha * h).sum(dim=2)
 
     def dual_response(self, a, valid, wd, wm, reference=False):
         # Invalid bands have all 33 entries zero, including the validity column.
@@ -448,7 +391,7 @@ class Encoder(nn.Module):
         input_mode="phys",
         backbone="swin_base",
         arch="base",
-        entry_mode="xband",
+        entry_mode="xband_integral",
     ):
         super().__init__()
         assert backbone == "swin_base" and input_mode in ("phys", "id")
@@ -660,7 +603,7 @@ def value_loss(t, y, bs, details=False):
 
 class Model(nn.Module):
     def __init__(
-        self, pretrained=True, input_mode="phys", arch="base", entry_mode="xband"
+        self, pretrained=True, input_mode="phys", arch="base", entry_mode="xband_integral"
     ):
         super().__init__()
         self.encoder = Encoder(pretrained, input_mode, arch=arch, entry_mode=entry_mode)

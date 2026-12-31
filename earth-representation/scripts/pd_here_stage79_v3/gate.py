@@ -295,7 +295,7 @@ def cold(d, net, stats, bad):
     )
     del m, acc
     opt.zero_grad(set_to_none=True)
-    schedule(opt, 1250, 14000)
+    schedule(opt, 500, 14000)
     assert not opt.state
     return {
         "loss": loss,
@@ -390,14 +390,14 @@ def dual_paths(d, net, stats, bad):
     return output
 
 
-def check(mode="phys", seed=73, arch="base", entry_mode="xband"):
+def check(mode="phys", seed=73, arch="base", entry_mode="xband_integral"):
     if not __debug__:
         raise RuntimeError("Gate requires all assertions")
     folder = gate_dir(mode, seed, arch, entry_mode)
     folder.mkdir(exist_ok=True, parents=True)
     path = folder / "preflight.json"
     report = {
-        "version": 12,
+        "version": 13,
         "arch": arch,
         "entry_mode": entry_mode,
         "updates": 0,
@@ -408,7 +408,7 @@ def check(mode="phys", seed=73, arch="base", entry_mode="xband"):
     save(path, report)
     torch.use_deterministic_algorithms(True)
     c = read(DEST / "census.json")
-    assert c["version"] == 12 and c["index"] == sha(DEST / "index.json")
+    assert c["version"] == 13 and c["index"] == sha(DEST / "index.json")
     assert c["lock"] == lock() and c["geometry"] == sha(
         Path(__file__).with_name("geometry.py")
     )

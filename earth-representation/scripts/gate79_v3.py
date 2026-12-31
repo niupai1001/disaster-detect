@@ -1,4 +1,4 @@
-"""Stage 79 joint descriptor v12. Census, then immutable step-zero checks."""
+"""Stage 79 joint descriptor v13. Census, then immutable step-zero checks."""
 
 import argparse
 import os
@@ -24,7 +24,7 @@ if __name__ == "__main__":
         "--arch", choices=("base", "scratch_wide", "shallow_phys"), default="base"
     )
     parser.add_argument(
-        "--entry-mode", choices=("single", "dual", "xband"), default="xband"
+        "--entry-mode", choices=("single", "dual", "xband_integral"), default="xband_integral"
     )
     parser.add_argument("--desc-mode", choices=("phys", "id"), default="phys")
     parser.add_argument("--seed", type=int, default=73)

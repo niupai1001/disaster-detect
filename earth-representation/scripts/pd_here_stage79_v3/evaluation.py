@@ -14,8 +14,8 @@ from .geometry import days, protected, stratum, evaluate, lineage
 from .physics import register, OMEGA, KXY, OT
 
 
-def contract(arch="base", entry_mode="xband"):
-    if arch not in ARCHES or entry_mode not in ("dual", "single", "xband"):
+def contract(arch="base", entry_mode="xband_integral"):
+    if arch not in ARCHES or entry_mode not in ("dual", "single", "xband_integral"):
         raise ValueError(arch)
     base = dict(
         omega=OMEGA.tolist(),
@@ -29,18 +29,16 @@ def contract(arch="base", entry_mode="xband"):
         scratch_init="swin_trunc_ls0.1",
         arch=arch,
         entry_mode=entry_mode,
-        version=12,
+        version=13,
         scale="pi/8",
         gain=[1, 0.25, 0.25],
         units=REFERENCES,
     )
-    if entry_mode == "xband":
+    if entry_mode == "xband_integral":
         base.update(
-            xband_dim=64,
-            xband_slots=8,
             xband_heads=4,
-            xband_norm="softrms_slotln",
-            xband_solver="cholesky_small",
+            xband_norm="softrms",
+            xband_agg="per_dim_softmax_zero_init",
         )
     return base
 
@@ -54,7 +52,7 @@ def export_encoder(enc, path, stats, step=0):
     torch.save(
         {
             "format": "pd_here_stage79_joint",
-            "version": 12,
+            "version": 13,
             "arch": enc.arch,
             "contract": contract(enc.arch, enc.entry_mode),
             "entry_mode": enc.entry_mode,
@@ -75,7 +73,7 @@ def load_encoder(path, device="cuda", *, for_inference=False):
     ck = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     if (
         ck.get("format") != "pd_here_stage79_joint"
-        or ck.get("version") != 12
+        or ck.get("version") != 13
         or ck.get("contract") != contract(ck.get("arch"), ck.get("entry_mode"))
         or ck.get("stats") != REFERENCES
     ):
@@ -716,14 +714,14 @@ def validation_only(ck, probe):
     if adapter.meta["step"] < 0 or any(
         p.requires_grad for p in adapter.enc.parameters()
     ):
-        raise ValueError("Expected frozen v12 encoder")
+        raise ValueError("Expected frozen v13 encoder")
     from .descriptors import layout_counts, audit_processing
     from .data import read
 
     training = read(DEST / "census.json")["processing"]
     report = {
         "entry_mode": adapter.meta["entry_mode"],
-        "version": 12,
+        "version": 13,
         "name": ck.parent.name,
         "adapter": "stage79_v3",
         "sha256": sha(ck),

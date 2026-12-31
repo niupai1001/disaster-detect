@@ -478,7 +478,7 @@ def audit(enc, b, d, stats, name):
 
 def _patch_entry_fp64(entry, xv, valid, d0, w0):
     valid_1d = valid.squeeze(-1)
-    if entry.entry_mode == "xband":
+    if entry.entry_mode == "xband_integral":
         mask_f = valid_1d.double().unsqueeze(-1)
         h = torch.einsum("bs,bks->bk", xv, w0) * mask_f
         u = F.normalize(d0, dim=-1)
@@ -523,24 +523,13 @@ def _patch_entry_fp64(entry, xv, valid, d0, w0):
             + F.linear(hf, entry.ffn2.weight.double(), entry.ffn2.bias.double())
             * mask_f
         )
-        phi_rest = F.linear(d0, entry.route.weight.double()) / math.sqrt(entry.slots - 1)
-        phi = F.normalize(
-            torch.cat([torch.ones_like(d0[..., :1]), phi_rest], dim=-1), dim=-1
+        hg = h * torch.rsqrt(h.square().mean(dim=-1, keepdim=True) + 1.0)
+        logits = F.linear(hg, entry.gate_z.weight.double()) + F.linear(
+            d0 * 0.125, entry.gate_d.weight.double()
         )
-        wt = valid_1d.double() / valid_1d.double().sum().clamp_min(1.0)
-        phi_w = phi * wt.unsqueeze(-1)
-        gram = phi_w.mT @ phi
-        lam = 1e-4 + gram.diagonal().sum() / entry.slots
-        mat = gram + lam * torch.eye(entry.slots, device=gram.device, dtype=gram.dtype)
-        rhs = phi_w.mT @ h
-        slots_feat = torch.linalg.solve(mat, rhs).flatten() * has_any.double()
-        h = F.layer_norm(
-            slots_feat,
-            entry.slot_norm.normalized_shape,
-            entry.slot_norm.weight.double(),
-            entry.slot_norm.bias.double(),
-            entry.slot_norm.eps,
-        )
+        logits = logits.masked_fill(~safe_valid.unsqueeze(-1), -1e9)
+        alpha = logits.softmax(dim=0) * mask_f
+        h = (alpha * h).sum(dim=0)
     elif entry.entry_mode == "dual":
         wm0 = entry.kernels(
             d0.to(entry.generate.weight.dtype).unsqueeze(0), True

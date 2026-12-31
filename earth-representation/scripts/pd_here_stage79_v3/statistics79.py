@@ -25,5 +25,5 @@ def collect():
         bad.extend(empty)
     save(
         DEST / "availability.json",
-        {"version": 12, "manifest": sha(OUT / "manifest.json"), "empty": sorted(bad)},
+        {"version": 13, "manifest": sha(OUT / "manifest.json"), "empty": sorted(bad)},
     )
