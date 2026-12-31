@@ -390,15 +390,16 @@ def dual_paths(d, net, stats, bad):
     return output
 
 
-def check(mode="phys", seed=73, arch="base"):
+def check(mode="phys", seed=73, arch="base", entry_mode="dual"):
     if not __debug__:
         raise RuntimeError("Gate requires all assertions")
-    folder = gate_dir(mode, seed, arch)
+    folder = gate_dir(mode, seed, arch, entry_mode)
     folder.mkdir(exist_ok=True, parents=True)
     path = folder / "preflight.json"
     report = {
-        "version": 10,
+        "version": 11,
         "arch": arch,
+        "entry_mode": entry_mode,
         "updates": 0,
         "seed": seed,
         "descriptor": mode,
@@ -407,7 +408,7 @@ def check(mode="phys", seed=73, arch="base"):
     save(path, report)
     torch.use_deterministic_algorithms(True)
     c = read(DEST / "census.json")
-    assert c["version"] == 10 and c["index"] == sha(DEST / "index.json")
+    assert c["version"] == 11 and c["index"] == sha(DEST / "index.json")
     assert c["lock"] == lock() and c["geometry"] == sha(
         Path(__file__).with_name("geometry.py")
     )
@@ -415,7 +416,7 @@ def check(mode="phys", seed=73, arch="base"):
         c["audit"][k]
         for k in ("site_overlap", "parent_overlap", "forbidden_train", "geo_overlap")
     )
-    sig = signature(arch)
+    sig = signature(arch, entry_mode)
     report.update(
         signature=sig,
         gpu=torch.cuda.get_device_name(),
@@ -427,7 +428,7 @@ def check(mode="phys", seed=73, arch="base"):
     d.use_ids = mode == "id"
     stats, bad = frozen()
     torch.manual_seed(seed)
-    net = Model(True, mode, arch).cuda().eval()
+    net = Model(True, mode, arch, entry_mode).cuda().eval()
     assert not any("patch_embed" in k for k in net.state_dict())
     versions = [p._version for p in net.parameters()]
     report["parameters"] = sum(p.numel() for p in net.encoder.parameters())
@@ -553,7 +554,7 @@ def check(mode="phys", seed=73, arch="base"):
         }
     if (folder / "scorecard.json").exists():
         report["card_sha"] = sha(folder / "scorecard.json")
-    if signature(arch) != sig or report["export_sha"] != sha(ck):
+    if signature(arch, entry_mode) != sig or report["export_sha"] != sha(ck):
         raise RuntimeError("Code, data or encoder changed during validation")
     report["passed"] = all(z == "pass" for z in checks.values())
     save(path, report)

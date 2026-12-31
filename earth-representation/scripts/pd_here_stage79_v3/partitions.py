@@ -4,7 +4,7 @@ from pathlib import Path
 import csv, json, hashlib
 import torch
 import numpy as np
-from .descriptors import bind, S2, S30, MADOS, NAIP, hls
+from .descriptors import audit_processing, layout_counts, bind, S2, S30, MADOS, NAIP, hls
 from .data import DEST, ROOT, save
 
 RAW = ROOT / "data/raw"
@@ -100,7 +100,7 @@ def cache(task, split):
                     if set(keys) != set((*S2, "B01", "B09", "B10")):
                         raise ValueError(desc)
                     x = bound(
-                        raw, "S2_MSI_FAMILY", keys, "reflectance", 10, "reflectance", S2
+                        raw, "S2_MSI_FAMILY", keys, "reflectance", 10, "L1C", S2
                     )
                     x = np.nan_to_num(x).astype("e").astype("f") / 10000
                     q = None
@@ -168,7 +168,7 @@ def cache(task, split):
     if records.exists():
         audit = json.loads(records.read_bytes())
         if (
-            audit["version"] == 10
+            audit["version"] == 11
             and audit["split"] == split
             and audit["task"] == task
             and audit["reader"]
@@ -233,10 +233,11 @@ def cache(task, split):
     save(
         records,
         dict(
-            version=10,
+            version=11,
             split=split,
             task=task,
             sources=sources,
+            processing=audit_processing(layout_counts(layouts)),
             platforms={
                 k: sum(a[0] == k for a in layouts) for k in set(a[0] for a in layouts)
             },

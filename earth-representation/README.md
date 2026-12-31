@@ -1,6 +1,6 @@
 # 跨卫星地表表征
 
-Joint v10 基于私有提交 `35a428f`。只改变物理描述、通道记录与两条数据路径的绑定。保留 v9 三种架构、目标与优化日程。新目录为 `outputs/pd_here_s60/stage79_joint_v10`，格式 10，拒绝 v5–v9 的导出、门禁和断点。见 [实测结果](docs/RESULTS.md)。
+Joint v11 基于私有归档 `0f01e43`。以 `--entry-mode single` 复现 v10 入口，默认 `dual` 解耦共同核与差异核，另有零初始化共享像元核。两组共享同一数值描述、主干、采样、损失、优化与分级监控。所有新产物写入 `outputs/pd_here_s60/stage79_joint_v11`，格式 11 拒绝所有旧格式与另一入口的导出配置、预检和训练断点。见 [实测结果](docs/RESULTS.md)。
 
 ## Stage 79 联合物理观测描述与动态卷积入口
 
@@ -9,17 +9,18 @@ Joint v10 基于私有提交 `35a428f`。只改变物理描述、通道记录与
 ### 从真实清单开始
 
 ```bash
+python scripts/gate79_v3.py environment
 python scripts/gate79_v3.py census
-python scripts/gate79_v3.py check --desc-mode phys --seed 73
-python scripts/gate79_v3.py check --arch scratch_wide --desc-mode phys --seed 73
-python scripts/gate79_v3.py check --arch shallow_phys --desc-mode phys --seed 73
+python scripts/gate79_v3.py check --arch base --desc-mode phys --seed 73 --entry-mode single
+python scripts/gate79_v3.py check --arch base --desc-mode phys --seed 73 --entry-mode dual
+python scripts/gate79_v3.py equivalence
 ```
 
-`census` 先冻结不可用的观测，再统计实测响应覆盖率、各方向的匹配单元、同星反演对及影像和潜在特征的监督覆盖。`stats` 仅作为兼容命令检查可用性，无训练集统计拟合。每种描述及随机种子单独验收。预检使用真实权重及数据，拟合冻结线性探针，基础模型更新数为零。任何检查失败时先查看 `s79joint_ep00_<架构>_<模式>_<种子>/preflight.json`。只有该模式全部硬检查通过后 `passed` 才为真。
+`census` 先冻结不可用的观测，再统计实测响应覆盖率、各方向的匹配单元、同星反演对及影像和潜在特征的监督覆盖。`stats` 仅作为兼容命令检查可用性，无训练集统计拟合。每种描述及随机种子单独验收。预检使用真实权重及数据，拟合冻结线性探针，基础模型更新数为零。任何检查失败时先查看 `s79joint_ep00_<架构>_<入口>_<模式>_<种子>/preflight.json`。只有该模式全部硬检查通过后 `passed` 才为真。
 
 ### 训练与评测命令
 
-以下是通过真实验收后供实验使用的命令，交付时未启动训练。每个运行名须以 `s79joint_` 开头。P 和 I 各自使用相同种子下经过验收的初始权重，组内复用 1,250 步断点。两个训练阶段都保持 `--total-steps 14000`，中间停点使用 `--stop-at`。恢复中断的同名任务使用 `--resume`，沿用原配置并去掉 `--init-prefix`。
+以下是通过真实验收后供实验使用的命令，交付时未启动训练。每个运行名须以 `s79joint_` 开头。P 和 I 各自使用相同种子下经过验收的初始权重，同一入口与描述模式内复用 1,250 步断点。两种入口从零独立开始。两个训练阶段都保持 `--total-steps 14000`，中间停点使用 `--stop-at`。恢复中断的同名任务使用 `--resume`，沿用原配置并去掉 `--init-prefix`。
 
 ```bash
 python scripts/train_stage79_v3.py --name s79joint_pu --desc-mode phys --pair-mode u --seed 73 --stop-at 1250

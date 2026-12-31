@@ -194,11 +194,66 @@ def resolve(p, name, quantity, native=None):
     return Band(ph, quantity, *(name if p == "S1_SAR" else (None, None))), g
 
 
+from typing import NamedTuple
+from collections import Counter
+
+
+class Processing(NamedTuple):
+    reference_level: str = "unknown"
+    atmospheric_correction: str = "unknown"
+    brdf_normalized: bool | str = "unknown"
+    bandpass_adjusted: bool | str = "unknown"
+    reference_response: str = "unknown"
+
+
+def processing(platform, quantity, calibration):
+    # Audit only. No processing codes enter Operator or the identity registry.
+    if calibration == "rhorc":
+        return Processing("rayleigh_corrected", "rayleigh_only", False, False)
+    if calibration == "harmonized":
+        adjusted = platform.startswith("S2")
+        return Processing("boa", "full", True, adjusted, "OLI-like" if adjusted else "unknown")
+    if calibration == "L1C" or quantity == "toa":
+        return Processing("toa", "none", False, False)
+    if quantity == "dn":
+        return Processing("uncalibrated_dn", "none")
+    if quantity in ("gamma0", "sigma0"):
+        return Processing("backscatter")
+    if quantity == "radiance" and platform.startswith("OLCI"):
+        return Processing("sensor_radiance", "none")
+    if quantity == "reflectance" and platform.startswith(("S2", "L8_OLI", "L9_OLI", "CB4A", "MODIS")):
+        return Processing("boa", "full", True if platform == "MODIS_43A4" else "unknown", False)
+    return Processing()
+
+
+def audit_processing(counts, training=None):
+    rows = []
+    for (platform, quantity, state), count in sorted(counts.items(), key=lambda item: str(item[0])):
+        row = dict(platform=platform, quantity=quantity, processing=state._asdict(), channels=count)
+        if training is not None:
+            peers = [r for r in training if r["quantity"] == quantity]
+            row["training_channels"] = sum(r["channels"] for r in peers if r["processing"] == row["processing"])
+            row["field_support"] = {
+                k: sum(r["channels"] for r in peers if r["processing"][k] == val)
+                if val != "unknown" else None for k, val in row["processing"].items()
+            }
+        rows.append(row)
+    return rows
+
+
+def layout_counts(layouts):
+    counts = Counter()
+    for p, names, unit, cal, _ in layouts:
+        counts[p, unit, processing(p, unit, cal)] += len(names)
+    return counts
+
+
 @dataclass(frozen=True)
 class BoundView(View):
     band_names: tuple = ()
     platform: str = ""
     calibration: str = ""
+    processing: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -212,6 +267,7 @@ class ChannelRecord:
     native_m: float
     tx_pol: str | None
     rx_pol: str | None
+    processing: Processing
 
 
 @dataclass(frozen=True)
@@ -253,6 +309,7 @@ class ObservationRecord:
             tuple(b.name for b in c),
             self.platform,
             c[0].calibration,
+            tuple(b.processing for b in c),
         )
 
 
@@ -275,6 +332,7 @@ def bind(
                 g,
                 band.tx_pol,
                 band.rx_pol,
+                processing(p, quantity, calibration),
             )
         )
     return ObservationRecord(

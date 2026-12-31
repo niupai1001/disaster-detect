@@ -1,4 +1,4 @@
-"""No network, weights, official data or CUDA needed. These are mechanism checks."""
+"""No network, weights or official data needed. CUDA replay tests require a GPU. These are mechanism checks."""
 
 import sys
 from dataclasses import replace
@@ -343,7 +343,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 10 and meta["step"] == 0
+    assert meta["version"] == 11 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -424,8 +424,9 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
-        "version": 10,
+        "version": 11,
         "arch": "base",
+        "entry_mode": "dual",
         "passed": True,
         "seed": 73,
         "export_sha": sha(file),
@@ -812,7 +813,7 @@ def test_exclusion_and_h1_rows(monkeypatch):
     assert {r["dt_days"] for r in report["records"]} == {0, 1}
 
 
-@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9])
+@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9, 10])
 def test_legacy_cannot_load(tmp_path, legacy):
     ck = tmp_path / "old.pt"
     torch.save(
@@ -1003,19 +1004,19 @@ def test_frozen_arch_reload(arch, monkeypatch, tmp_path):
 def test_absolute_monitor():
     z = dict(C2_rank=11, C3_rank=7, C2_cos=0.96, C3_cos=0.96)
     assert not runtime.collapsed([z] * 3, None)
-    assert runtime.collapsed([dict(z, C3_cos=0.97)] * 3, None)
+    assert not runtime.collapsed([dict(z, C3_cos=0.97)] * 3, None)
     assert runtime.collapsed([z] * 3, dict(C2_rank=40, C3_rank=20))
     w_ok = dict(C2_rank=3.1, C3_rank=2.8, C2_cos=0.48, C3_cos=0.51)
     assert not runtime.collapsed([w_ok] * 3, dict(C2_rank=3.9, C3_rank=4.8), wide=True)
     assert runtime.collapsed(
         [dict(w_ok, C3_rank=1.8)] * 3, dict(C2_rank=3.9, C3_rank=4.8), wide=True
     )
-    assert runtime.collapsed(
+    assert not runtime.collapsed(
         [dict(w_ok, C2_cos=0.97)] * 3, dict(C2_rank=3.9, C3_rank=4.8), wide=True
     )
 
 
-def test_v10_curves():
+def test_v11_curves():
     import build_sensor_physics as build
     from pd_here_stage79_v3.descriptors import resolve
 
@@ -1063,3 +1064,215 @@ def test_optical_cache_order():
     ):
         bands = [NS(physics=NS(center=NS(source="S2B_SR_AV_B" + n))) for n in ids]
         assert optical_ids(bands) == tuple("B" + n.zfill(2) for n in ids)
+
+
+def paired_entries():
+    with torch.random.fork_rng(devices=[]):
+        single = Entry("phys", entry_mode="single")
+    return single, Entry("phys", entry_mode="dual")
+
+
+def test_equivalent_encoders_and_optimizer():
+    with torch.random.fork_rng(devices=[]):
+        single = ev.Encoder(False, entry_mode="single").eval()
+    dual = ev.Encoder(False, entry_mode="dual").eval()
+    e = dual.entry
+    assert not e.w0.count_nonzero() and e.w0.shape == (128, 16)
+    assert e.generate.weight.data_ptr() != e.generate_mean.weight.data_ptr()
+    assert torch.equal(e.generate.weight, e.generate_mean.weight)
+    assert all(
+        torch.equal(p, dual.state_dict()[k]) for k, p in single.state_dict().items()
+    )
+    with torch.no_grad():
+        b = pack(view())
+        assert torch.equal(single.tokens(b)[0], dual.tokens(b)[0])
+        assert all(
+            torch.equal(a, b) for a, b in zip(single(b)[0], dual(b)[0], strict=True)
+        )
+    del single, dual
+    net = Model(False)
+    opt = runtime.optim(net)
+    group = next(g for g in opt.param_groups if g["name"] == "entry")
+    assert (group["start"], group["warm"], group["peak"], group["weight_decay"]) == (
+        250,
+        250,
+        6e-5,
+        0.04,
+    )
+    assert set(net.encoder.entry.parameters()) <= set(group["params"])
+    assert runtime.finite_parameters(net)
+    assert runtime.gate_dir("phys", 73) != runtime.gate_dir(
+        "phys", 73, entry_mode="single"
+    )
+
+
+@pytest.mark.parametrize("case", ["complete", "hidden", "partial", "empty"])
+def test_dual_patch_reference(case):
+    e = Entry("phys")
+    with torch.no_grad():
+        e.generate_mean.weight.uniform_(-0.03, 0.03)
+        e.w0.normal_(std=0.01)
+    valid = torch.ones(2, 13, 6, dtype=torch.bool)
+    if case == "hidden":
+        valid[:, :, 2] = False
+    if case in ("partial", "empty"):
+        valid[:, 1::2, 2:] = False
+    if case == "empty":
+        valid[:, ::3] = False
+    a = torch.randn(2, 13, 6, 33) * 0.25
+    a[..., 32] = 1
+    a *= valid.unsqueeze(-1)
+    d = torch.randn(2, 6, 128)
+    wd, wm = e.kernels(d), e.kernels(d, True)
+    z = e.dual_response(a, valid, wd, wm)
+    ref = e.dual_response(a, valid, wd, wm, True)
+    assert (z - ref).abs().max() < 1e-6
+    ix = torch.randperm(6)
+    perm = e.dual_response(a[:, :, ix], valid[:, :, ix], wd[:, ix], wm[:, ix])
+    assert (z - perm).abs().max() < 1e-6
+    assert not z[~valid.any(-1)].count_nonzero()
+    # Independent oracle uses per-patch means of descriptors and all 33 columns.
+    for j in range(13):
+        keep = valid[0, j]
+        if keep.any():
+            x, y = a[0, j, keep], d[0, keep]
+            dm = y.mean(0, keepdim=True)
+            k = (e.kernels(dm[None], True) + e.kernels((y - dm)[None]))[0]
+            out = torch.einsum("bks,bs->k", k, x) / len(x)
+            out += (e.w0 - e.w0.mean(0)) @ x.mean(0)[:16]
+            assert (z[0, j] - out).abs().max() < 1e-6
+
+
+def test_dual_one_and_two_channel_closed_form():
+    e = Entry("phys")
+    a = torch.randn(1, 2, 2, 33)
+    wd, wm = [torch.randn(1, 2, 128, 33) * 0.01 for _ in range(2)]
+    v = torch.ones(1, 2, 2, dtype=torch.bool)
+    z = e.dual_response(a, v, wd, wm)
+    common = a.mean(2)[0] @ wm.mean(1)[0].T
+    delta = (a[0, :, 0] - a[0, :, 1]) @ (wd[0, 0] - wd[0, 1]).T / 4
+    assert (z[0] - common - delta).abs().max() < 1e-6
+    one = e.dual_response(a[:, :, :1], v[:, :, :1], wd[:, :1], wm[:, :1], True)
+    assert torch.equal(
+        one, e.dual_response(a[:, :, :1], v[:, :, :1], wd[:, :1] * 0, wm[:, :1], True)
+    )
+    assert (one - a[:, :, 0] @ wm[0, 0].T).abs().max() < 1e-6
+
+
+def test_dual_gradient_and_mask():
+    single, e = paired_entries()
+    b = pack(view())
+    b.vis[:, :, 1] = False
+    b.vis[:, ::2, 3:5] = False
+    b.vis[:, ::3] = False
+    out = e(b)[0]
+    assert torch.equal(out, single(b)[0])
+    target = torch.randn_like(out) / out.numel() ** 0.5
+    (g,) = torch.autograd.grad((single(b)[0] * target).sum(), single.generate.weight)
+    m, d, w = torch.autograd.grad(
+        (out * target).sum(), (e.generate_mean.weight, e.generate.weight, e.w0)
+    )
+    assert (g - (m + d)).abs().max() < 1e-5
+    assert w.norm() > 0 and torch.isfinite(w).all()
+    b.x[:, :, 1] = float("nan")
+    b.raw[0][:, 1] *= -2
+    assert torch.equal(out, e(b)[0])
+    v = torch.ones(1, 3, 2, dtype=torch.bool)
+    a = torch.randn(1, 3, 2, 33)
+    a[..., :16] = 0
+    wt = torch.randn(1, 2, 128, 33)
+    z = e.dual_response(a, v, wt, wt)
+    assert not torch.autograd.grad(z.square().sum(), e.w0)[0].count_nonzero()
+
+
+def test_processing_support_without_neural_offset():
+    from pd_here_stage79_v3.descriptors import (
+        bind,
+        processing,
+        audit_processing,
+        layout_counts,
+    )
+
+    for platform in ("S2A", "L8_OLI", "L9_OLI2", "CB4A_MUX", "MODIS_43A4"):
+        assert processing(platform, "reflectance", None)[:2] == ("boa", "full")
+    assert processing("MODIS_43A4", "reflectance", None).brdf_normalized is True
+    assert processing("NAIP", "dn", None).reference_level == "uncalibrated_dn"
+    assert processing("S1_SAR", "gamma0", "linear").reference_level == "backscatter"
+    assert processing("OLCI_EFR", "radiance", None).reference_level == "sensor_radiance"
+    x = torch.rand(1, 224, 224)
+    states, raw = [], []
+    for cal in ("reflectance", "L1C", "harmonized", "rhorc"):
+        r = bind(x, x > 0, "S2A", ("B04",), "reflectance", 10, {}, cal)
+        states.append(r.channels[0].processing)
+        raw.append(pack(r.view()).raw)
+    assert states[1][:2] == ("toa", "none")
+    assert states[2][2:] == (True, True, "OLI-like")
+    assert states[3][:2] == ("rayleigh_corrected", "rayleigh_only")
+    assert all(torch.equal(a, b) for row in raw[1:] for a, b in zip(raw[0], row))
+    rows = audit_processing(
+        layout_counts([("S2A", ("B04",), "reflectance", "L1C", None)]), []
+    )
+    assert rows[0]["training_channels"] == 0
+
+
+def test_high_cosine_requires_sustained_information_loss():
+    base = dict(C2_rank=20, C3_rank=20, C3_within_rank=10, C3_between_rank=6)
+    warn = dict(base, C3_cos=0.97)
+    assert runtime.warnings_for(warn) == ["C3"]
+    assert not runtime.collapsed([warn] * 3, base)
+    for key, val in (("C3_rank", 14), ("C3_within_rank", 5), ("C3_between_rank", 2)):
+        bad = dict(warn, **{key: val})
+        assert (
+            runtime.collapse_reason([bad] * 3, base)
+            == "Substantive collapse under high cosine"
+        )
+        assert not runtime.collapsed([bad, warn, bad], base)
+    assert runtime.collapsed([dict(base, C2_rank=11)] * 3, base)
+    assert not runtime.finite_record({"aux": [1.0, float("nan")]})
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA Graph requires CUDA")
+@pytest.mark.parametrize("mode", ["single", "dual"])
+def test_entry_cuda_replay_and_eager(mode):
+    # The full GraphAccel/backbone and all objectives are also checked in the real gate.
+    e = Entry("phys", entry_mode=mode).cuda()
+    # Capture only the numerical kernel generator and aggregation. Descriptor
+    # packing stays outside the graph, as in GraphAccel.
+    d = torch.randn(2, 5, 128, device="cuda", requires_grad=True)
+    valid = torch.rand(2, 64, 5, device="cuda") > 0.25
+    a = torch.randn(2, 64, 5, 33, device="cuda") * valid[..., None]
+
+    def step():
+        e.zero_grad(set_to_none=True)
+        d.grad = None
+        wd = e.kernels(d)
+        if mode == "dual":
+            z = e.dual_response(a, valid, wd, e.kernels(d, True))
+        else:
+            z = e.band_bmm(a, wd) / valid.sum(-1, True).clamp_min(1)
+        loss = e.norm(e.proj(z)).abs().mean()
+        loss.backward()
+        return loss.detach()
+
+    stream = torch.cuda.Stream()
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+        for _ in range(3):
+            loss = step()
+        expected = loss.clone()
+        gd = d.grad.clone()
+        grads = {
+            k: p.grad.clone() for k, p in e.named_parameters() if p.grad is not None
+        }
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=stream):
+            actual = step()
+        graph.replay()
+        assert torch.equal(actual, expected) and torch.equal(gd, d.grad)
+        assert grads.keys() == {
+            k for k, p in e.named_parameters() if p.grad is not None
+        }
+        assert all(
+            torch.equal(g, dict(e.named_parameters())[k].grad) for k, g in grads.items()
+        )
+    torch.cuda.current_stream().wait_stream(stream)

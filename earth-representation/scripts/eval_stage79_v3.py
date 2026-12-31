@@ -1,4 +1,4 @@
-"""Joint v10 entry: scorecard via official adapter API, or H1/probe for a run."""
+"""Joint v11 entry: scorecard via official adapter API, or H1/probe for a run."""
 
 import gc
 import os
@@ -38,6 +38,16 @@ if __name__ == "__main__":
         if total + alloc <= max_bytes and total < int(free_mem * 0.45):
             return [t.to(device) for t in lvs]
         return lvs
+
+    def probe_ce(logits, labels, ignore_index):
+        if not torch.are_deterministic_algorithms_enabled():
+            return F.cross_entropy(logits, labels, ignore_index=ignore_index)
+        # The CUDA fused mean uses nondeterministic atomics. Keep exactly
+        # the same unweighted mean over nonignored pixels in validation.
+        per_pixel = F.cross_entropy(
+            logits, labels, ignore_index=ignore_index, reduction="none"
+        )
+        return per_pixel.sum() / labels.ne(ignore_index).sum()
 
     def _forward_fused(ws, bias0, feat_a, feat_b, ix, bitemp_mode, target_hw, device):
         ix_a = ix.to(feat_a[0].device) if ix.device != feat_a[0].device else ix
@@ -231,11 +241,11 @@ if __name__ == "__main__":
                     ws, bias0, tr_a, tr_b, ix, bitemp_mode, target_hw, device
                 )
                 if n_seeds == 1:
-                    loss = F.cross_entropy(out, y, ignore_index=ignore_index)
+                    loss = probe_ce(out, y, ignore_index=ignore_index)
                 else:
                     bsz, _, h_sz, w_sz = out.shape
                     loss = (
-                        F.cross_entropy(
+                        probe_ce(
                             out.view(bsz, n_seeds, num_classes, h_sz, w_sz)
                             .transpose(1, 2)
                             .reshape(bsz, num_classes, n_seeds * h_sz, w_sz),
@@ -431,6 +441,7 @@ if __name__ == "__main__":
     if mode == "train-diag":
         ev.train_diag(Path(sys.argv[1]))
     elif mode == "validation":
+        torch.use_deterministic_algorithms(True)
         ev.validation_only(Path(sys.argv[1]), fast_train_eval_linear_readout)
     elif mode == "scorecard":
         import eo_scorecard.readout as ro
@@ -486,10 +497,17 @@ if __name__ == "__main__":
             ck = torch.load(
                 folder / "resume.pt", map_location="cpu", weights_only=True, mmap=True
             )
-            assert ck["signature"] == signature(ck["config"]["arch"])
+            assert ck["signature"] == signature(
+                ck["config"]["arch"], ck["config"]["entry_mode"]
+            )
             if ck["config"]["pair_mode"] == "u":
                 raise ValueError("No trained cross head")
-            net = Model(False, ck["config"]["desc_mode"], ck["config"]["arch"])
+            net = Model(
+                False,
+                ck["config"]["desc_mode"],
+                ck["config"]["arch"],
+                ck["config"]["entry_mode"],
+            )
             d.use_ids = ck["config"]["desc_mode"] == "id"
             net.load_state_dict(ck["net"])
             report = getattr(ev, mode)(d, net.cuda().eval(), ev.frozen()[0])

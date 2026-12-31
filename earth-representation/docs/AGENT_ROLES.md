@@ -1,5 +1,9 @@
 # Agent 职责与交接
 
+## Joint v11 当前交付
+
+只使用 `outputs/pd_here_s60/stage79_joint_v11` 和版本 11。核对 arch、entry_mode、描述模式、种子和签名，两个入口不得混用前缀。两份 preflight、冻结验证评分卡、entry_equivalence.json 和 delivery_report.json 一并交接。冻结验证仅拟合线性探针，禁止启动编码器训练或读取测试及封存组合。下文为旧版记录。
+
 ## Joint v10 通道绑定
 
 v10 验收须核查原始曲线与 CSV 中心、登记平台、逐景存储顺序、缺失光谱证据与五种输入的双路径误差。正式训练不属于零步验收。

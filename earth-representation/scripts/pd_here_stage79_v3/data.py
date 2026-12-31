@@ -20,7 +20,7 @@ from pd_here_stage79_v2.data import (  # noqa: F401
 )
 from torch.nn import functional as F
 
-DEST = OUT.parent / "stage79_joint_v10"
+DEST = OUT.parent / "stage79_joint_v11"
 # (physical reference, soft scale, offset). These are explicit model conventions,
 # not sensor constants. Inputs: reflectance fractions, K, linear power or radiance
 # in the upstream decoder's common units. Offset moves the origin before asinh.
@@ -177,7 +177,7 @@ class Inputs(Legacy):
         }
 
     def _pack_view(self, v):
-        return super()._pack_view(v), v.band_names, v.platform, v.calibration
+        return super()._pack_view(v), v.band_names, v.platform, v.calibration, v.processing
 
     @staticmethod
     def _unpack_view(rec):
@@ -187,7 +187,7 @@ class Inputs(Legacy):
             **vars(Legacy._unpack_view(rec[0])),
             band_names=rec[1],
             platform=rec[2],
-            calibration=rec[3],
+            calibration=rec[3], processing=rec[4],
         )
 
     def load(self, i):

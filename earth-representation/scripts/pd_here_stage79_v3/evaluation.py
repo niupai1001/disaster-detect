@@ -14,8 +14,8 @@ from .geometry import days, protected, stratum, evaluate, lineage
 from .physics import register, OMEGA, KXY, OT
 
 
-def contract(arch="base"):
-    if arch not in ARCHES:
+def contract(arch="base", entry_mode="dual"):
+    if arch not in ARCHES or entry_mode not in ("dual", "single"):
         raise ValueError(arch)
     return dict(
         omega=OMEGA.tolist(),
@@ -28,7 +28,8 @@ def contract(arch="base"):
         entry_scale="d/8+col_scale",
         scratch_init="swin_trunc_ls0.1",
         arch=arch,
-        version=10,
+        entry_mode=entry_mode,
+        version=11,
         scale="pi/8",
         gain=[1, 0.25, 0.25],
         units=REFERENCES,
@@ -44,9 +45,10 @@ def export_encoder(enc, path, stats, step=0):
     torch.save(
         {
             "format": "pd_here_stage79_joint",
-            "version": 10,
+            "version": 11,
             "arch": enc.arch,
-            "contract": contract(enc.arch),
+            "contract": contract(enc.arch, enc.entry_mode),
+            "entry_mode": enc.entry_mode,
             "input_mode": getattr(enc, "input_mode", "dual"),
             "backbone": getattr(enc, "backbone", "swin_base"),
             "step": step,
@@ -64,8 +66,8 @@ def load_encoder(path, device="cuda", *, for_inference=False):
     ck = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     if (
         ck.get("format") != "pd_here_stage79_joint"
-        or ck.get("version") != 10
-        or ck.get("contract") != contract(ck.get("arch"))
+        or ck.get("version") != 11
+        or ck.get("contract") != contract(ck.get("arch"), ck.get("entry_mode"))
         or ck.get("stats") != REFERENCES
     ):
         raise ValueError("Incompatible joint encoder or measurement units")
@@ -81,7 +83,13 @@ def load_encoder(path, device="cuda", *, for_inference=False):
     input_mode = ck.get("input_mode", "single")
     backbone = ck.get("backbone", "swin_base")
     with torch.random.fork_rng(devices=[]):
-        enc = Encoder(False, input_mode=input_mode, backbone=backbone, arch=ck["arch"])
+        enc = Encoder(
+            False,
+            input_mode=input_mode,
+            backbone=backbone,
+            arch=ck["arch"],
+            entry_mode=ck["entry_mode"],
+        )
     enc.load_state_dict(ck.pop("encoder"), strict=True)
     return enc.eval().requires_grad_(False).to(device), ck
 
@@ -699,8 +707,14 @@ def validation_only(ck, probe):
     if adapter.meta["step"] < 0 or any(
         p.requires_grad for p in adapter.enc.parameters()
     ):
-        raise ValueError("Expected frozen v10 encoder")
+        raise ValueError("Expected frozen v11 encoder")
+    from .descriptors import layout_counts, audit_processing
+    from .data import read
+
+    training = read(DEST / "census.json")["processing"]
     report = {
+        "entry_mode": adapter.meta["entry_mode"],
+        "version": 11,
         "name": ck.parent.name,
         "adapter": "stage79_v3",
         "sha256": sha(ck),
@@ -782,6 +796,10 @@ def validation_only(ck, probe):
         report["tasks"][task] = {
             "status": "OK",
             "registration": reg,
+            "processing": {
+                name: audit_processing(layout_counts(part["layouts"]), training)
+                for name, part in splits.items()
+            },
             "platforms": {
                 name: dict(Counter(item[0] for item in part["layouts"]))
                 for name, part in splits.items()

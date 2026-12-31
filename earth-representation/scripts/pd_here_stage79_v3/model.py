@@ -196,7 +196,7 @@ class GraphAccel(LegacyGraph):
 class Entry(nn.Module):
     """Joint descriptor -> full signed 4x4 kernels, shared over spatial locations."""
 
-    def __init__(self, mode, dim=128):
+    def __init__(self, mode, dim=128, entry_mode="dual"):
         super().__init__()
         self.operator = Operator(mode)
         self.generate = nn.Linear(128, dim * 33, bias=False)
@@ -213,13 +213,21 @@ class Entry(nn.Module):
                 for n, g in ((16, 8.0), (16, 8.0), (1, 2.0))
             ]
             self.generate.weight.copy_(torch.cat(groups, 1).flatten(0, 1))
+        if entry_mode not in ("single", "dual"):
+            raise ValueError(entry_mode)
+        self.entry_mode = entry_mode
+        if entry_mode == "dual":
+            # generate is G_d. deepcopy preserves the entire single-mode RNG stream.
+            self.generate_mean = deepcopy(self.generate)
+            self.w0 = nn.Parameter(torch.zeros(dim, 16))
         self.proj = nn.Linear(dim, dim, bias=False)
         nn.init.eye_(self.proj.weight)
         self.norm = nn.LayerNorm(dim)
 
-    def kernels(self, d):
+    def kernels(self, d, common=False):
+        generate = self.generate_mean if common else self.generate
         w = (
-            self.generate(d * 0.125).unflatten(-1, (self.proj.out_features, 33))
+            generate(d * 0.125).unflatten(-1, (self.proj.out_features, 33))
             * self.col_scale
         )
         # Centre across OUTPUT filters, never across pixels or input bands.
@@ -231,7 +239,8 @@ class Entry(nn.Module):
         x = transform(b.x.masked_fill(~q, 0), *b.scale[:, None, :, :, None].unbind(3))
         x = x.masked_fill(~q, 0)
         d = self.operator(b.raw)
-        w = self.kernels(d)
+        with torch.autocast(x.device.type, enabled=False):
+            w = self.kernels(d.float())
         valid = q.any(-1)
         # The final column is a generated bias, active only on observed patches.
         # A single uniform band would otherwise lose amplitude under LayerNorm.
@@ -241,19 +250,56 @@ class Entry(nn.Module):
         )
         # Average the valid, signed channel contributions.
         # No positive gate, band slots, per-band norm, or RGB backprojection.
-        if reference:
-            y = torch.einsum("npbs,nbks->npk", x, w)
+        if self.entry_mode == "dual":
+            with torch.autocast(x.device.type, enabled=False):
+                y = self.dual_response(
+                    x.float(),
+                    valid,
+                    w.float(),
+                    self.kernels(d.float(), True),
+                    reference,
+                )
         else:
-            y = torch.bmm(x.flatten(2), w.transpose(2, 3).flatten(1, 2))
-        y = y / valid.sum(-1, keepdim=True).clamp_min(1)
+            if reference:
+                y = torch.einsum("npbs,nbks->npk", x, w)
+            else:
+                y = self.band_bmm(x, w)
+            y = y / valid.sum(-1, keepdim=True).clamp_min(1)
         return self.norm(self.proj(y)), valid.any(-1), d
+
+    @staticmethod
+    def band_bmm(x, w):
+        return torch.bmm(x.flatten(2), w.transpose(2, 3).flatten(1, 2))
+
+    def dual_response(self, a, valid, wd, wm, reference=False):
+        # Invalid bands have all 33 entries zero, including the validity column.
+        count = valid.sum(-1, keepdim=True).clamp_min(1)
+        mean = a.sum(2) / count
+        support = valid[..., None]
+        w0 = self.w0 - self.w0.mean(0, keepdim=True)
+        if reference:
+            # Explicit common and centered terms. Never materialize per-patch kernels.
+            common = torch.einsum("npbs,nbks->npk", support * mean[:, :, None], wm)
+            delta = support * (a - mean[:, :, None])
+            diff = torch.einsum("npbs,nbks->npk", delta, wd)
+            z = common + diff
+        else:
+            z = self.band_bmm(a, wd) + self.band_bmm(
+                support * mean[:, :, None], wm - wd
+            )
+        return z / count + F.linear(mean[..., :16], w0)
 
 
 class Encoder(nn.Module):
     widths = (128, 256, 512, 1024)
 
     def __init__(
-        self, pretrained=True, input_mode="phys", backbone="swin_base", arch="base"
+        self,
+        pretrained=True,
+        input_mode="phys",
+        backbone="swin_base",
+        arch="base",
+        entry_mode="dual",
     ):
         super().__init__()
         assert backbone == "swin_base" and input_mode in ("phys", "id")
@@ -262,9 +308,10 @@ class Encoder(nn.Module):
         if arch not in ARCHES or (arch == "shallow_phys" and input_mode != "phys"):
             raise ValueError(arch)
         self.arch = arch
+        self.entry_mode = entry_mode
         wide = arch == "scratch_wide"
         self.widths = (256, 512, 1024, 1024) if wide else BASE_WIDTHS
-        self.entry = Entry(input_mode, self.widths[0])
+        self.entry = Entry(input_mode, self.widths[0], entry_mode)
         self.mask = nn.Parameter(torch.randn(self.widths[0]) * 0.02)
         if wide:
             self.layers = nn.Sequential(
@@ -463,9 +510,11 @@ def value_loss(t, y, bs, details=False):
 
 
 class Model(nn.Module):
-    def __init__(self, pretrained=True, input_mode="phys", arch="base"):
+    def __init__(
+        self, pretrained=True, input_mode="phys", arch="base", entry_mode="dual"
+    ):
         super().__init__()
-        self.encoder = Encoder(pretrained, input_mode, arch=arch)
+        self.encoder = Encoder(pretrained, input_mode, arch=arch, entry_mode=entry_mode)
         widths = self.encoder.widths
         self.teacher = deepcopy(self.encoder).requires_grad_(False).eval()
         self.readout = PhysicalReadout(widths)

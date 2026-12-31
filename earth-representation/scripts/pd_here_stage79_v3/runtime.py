@@ -37,15 +37,16 @@ def panel_hash(payload):
     return hashlib.sha256(repr(ids).encode()).hexdigest()
 
 
-def signature(arch="base"):
+def signature(arch="base", entry_mode="dual"):
     base = Path(__file__).parent
     return {
         "lock": lock(),
         "availability": sha(DEST / "availability.json"),
-        "format": 10,
+        "format": 11,
         "index": sha(DEST / "index.json"),
         "arch": arch,
-        "contract": contract(arch),
+        "entry_mode": entry_mode,
+        "contract": contract(arch, entry_mode),
         "fixed_panels": {p: panel_hash(p) for p in ("S2_MSI", "S1_SAR", "L8_TIRS")},
         "budget": [BS, 250, 1250, 1749, 1750, 2749, 0.60],
         "legacy": legacy_hashes(),
@@ -144,16 +145,56 @@ def unhealthy(z, base, lv, wide=False):
     if not math.isfinite(z[key]) or not math.isfinite(cos):
         raise FloatingPointError(key)
     if wide:
-        return cos >= 0.97 or z[key] < 2.0
-    return cos >= 0.97 or z[key] < max(
-        10 if lv == 2 else 6, 0 if base is None else 0.60 * base[key]
-    )
+        return z[key] < 2.0
+    return z[key] < max(10 if lv == 2 else 6, 0 if base is None else 0.60 * base[key])
+
+
+def degraded(z, base, lv):
+    if base is None:
+        return False
+    for suffix, fraction in (
+        ("within_rank", 0.60),
+        ("between_rank", 0.50),
+        ("rank", 0.75),
+    ):
+        key = f"C{lv}_{suffix}"
+        if key in base and z[key] < fraction * base[key]:
+            return True
+    return False
+
+
+def warnings_for(z):
+    return [f"C{lv}" for lv in (2, 3) if z.get(f"C{lv}_cos", 0) >= 0.97]
+
+
+def collapse_reason(history, base, wide=False):
+    if len(history) < 3:
+        return None
+    recent = history[-3:]
+    for lv in (2, 3):
+        if all(unhealthy(z, base, lv, wide) for z in recent):
+            return "Individual layer collapse"
+        if all(f"C{lv}" in warnings_for(z) and degraded(z, base, lv) for z in recent):
+            return "Substantive collapse under high cosine"
+    return None
 
 
 def collapsed(history, base, wide=False):
-    return len(history) >= 3 and any(
-        all(unhealthy(z, base, lv, wide) for z in history[-3:]) for lv in (2, 3)
-    )
+    return collapse_reason(history, base, wide) is not None
+
+
+def finite_record(x):
+    if isinstance(x, dict):
+        return all(finite_record(y) for y in x.values())
+    if isinstance(x, (tuple, list)):
+        return all(finite_record(y) for y in x)
+    return not isinstance(x, float) or math.isfinite(x)
+
+
+@torch.no_grad()
+def finite_parameters(net):
+    norms = torch._foreach_norm(list(net.parameters()), float("inf"))
+    return bool(torch.isfinite(torch.stack(norms)).all())
 
 
 def weights(i, mode):
@@ -208,8 +249,8 @@ def checkpoint(path, net, opt, i, args, history):
     tmp = path.with_suffix(".tmp")
     torch.save(
         {
-            "version": 10,
-            "signature": signature(args["arch"]),
+            "version": 11,
+            "signature": signature(args["arch"], args["entry_mode"]),
             "step": i,
             "config": args,
             "history": history,
@@ -227,9 +268,11 @@ def checkpoint(path, net, opt, i, args, history):
 
 def restore(path, net, opt, args, prefix):
     ck = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
-    assert ck.get("version") == 10 and ck["signature"] == signature(args["arch"])
+    assert ck.get("version") == 11 and ck["signature"] == signature(
+        args["arch"], args["entry_mode"]
+    )
     old = ck["config"]
-    for k in ("arch", "desc_mode", "total_steps", "seed", "execution"):
+    for k in ("arch", "entry_mode", "desc_mode", "total_steps", "seed", "execution"):
         assert old[k] == args[k]
     if prefix:
         assert ck["step"] == 1250 and ck["history"][-1]["teacher_synced"]
@@ -287,11 +330,11 @@ REFERENCE_VAL = {
 PROBE_SEEDS = [73, 173, 273]
 
 
-def gate_dir(mode, seed, arch="base"):
-    contract(arch)
+def gate_dir(mode, seed, arch="base", entry_mode="dual"):
+    contract(arch, entry_mode)
     if mode not in ("phys", "id") or not isinstance(seed, int):
         raise ValueError("Invalid gate configuration")
-    return DEST / f"s79joint_ep00_{arch}_{mode}_{seed}"
+    return DEST / f"s79joint_ep00_{arch}_{entry_mode}_{mode}_{seed}"
 
 
 def validate_card(folder):
@@ -342,22 +385,23 @@ def partitions():
     return {p.name: sha(p) for p in sorted((DEST / "partitions").glob("*.json"))}
 
 
-def require_gate(mode, seed, arch="base"):
+def require_gate(mode, seed, arch="base", entry_mode="dual"):
     if not __debug__:
         raise RuntimeError("Run without -O to enforce dataset and geometry checks")
-    folder = gate_dir(mode, seed, arch)
+    folder = gate_dir(mode, seed, arch, entry_mode)
     result = folder / "preflight.json"
     if not result.is_file():
         raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
     gate = read(result)
     if not (
-        gate.get("version") == 10
+        gate.get("version") == 11
         and gate.get("passed") is True
         and gate.get("updates") == 0
         and gate["descriptor"] == mode
         and gate["seed"] == seed
         and gate.get("arch") == arch
-        and gate["signature"] == signature(arch)
+        and gate.get("entry_mode") == entry_mode
+        and gate["signature"] == signature(arch, entry_mode)
         and gate["export_sha"] == sha(folder / "ema_0.pt")
         and gate["card_sha"] == sha(folder / "scorecard.json")
         and gate["partitions"] == partitions()
@@ -368,7 +412,9 @@ def require_gate(mode, seed, arch="base"):
 
 
 def run(name, stop_at, init_prefix, resume, **args):
-    checked = require_gate(args["desc_mode"], args["seed"], args["arch"])
+    checked = require_gate(
+        args["desc_mode"], args["seed"], args["arch"], args["entry_mode"]
+    )
     assert (
         Path(name).name == name
         and name.startswith("s79joint_")
@@ -388,7 +434,9 @@ def run(name, stop_at, init_prefix, resume, **args):
     d.use_ids = args["desc_mode"] == "id"
     d.exclude = args["exclude_same_sat_landsat"]
     stats, bad = frozen()
-    net = Model(True, args["desc_mode"], args["arch"]).cuda().train()
+    net = (
+        Model(True, args["desc_mode"], args["arch"], args["entry_mode"]).cuda().train()
+    )
     if not (resume or init_prefix):
         # Start from the exact encoder evaluated at step zero.
         gated = torch.load(
@@ -442,8 +490,11 @@ def run(name, stop_at, init_prefix, resume, **args):
 
     if not resume:
         start = track()
+        start["cos_warning"] = warnings_for(start["online"])
         if i == 0:
             start["ema_extra"] = extra_panels()
+            if not finite_record(start) or not finite_parameters(net):
+                fail("Nonfinite initialization")
             h.append(start)
             save(folder / "history.json", h)
         save(folder / "start_geometry.json", start)
@@ -470,6 +521,13 @@ def run(name, stop_at, init_prefix, resume, **args):
             opt.zero_grad(set_to_none=True)
             m = net(b, sf, cf, None if cf and i % 250 == 1 else accel)
             diag = gradients(net, m) if "cross_y" in m and i % 250 == 1 else {}
+            if (
+                not finite_record(diag)
+                or not torch.isfinite(
+                    torch.stack([t.detach().float() for t in m.values()])
+                ).all()
+            ):
+                fail("Nonfinite loss or gradient diagnostics")
             m["total"].backward()
             torch.nn.utils.clip_grad_norm_(
                 net.parameters(), 1.0, error_if_nonfinite=True
@@ -481,6 +539,8 @@ def run(name, stop_at, init_prefix, resume, **args):
                     list(net.encoder.parameters()),
                     0.004 - 0.002 * (1 - math.cos(math.pi * i / (total - 1))),
                 )
+            if not finite_parameters(net):
+                fail("Nonfinite parameters")
             i += 1
             h.append(
                 dict(
@@ -491,23 +551,32 @@ def run(name, stop_at, init_prefix, resume, **args):
                 )
             )
             del m
-            if i % span == 0 or i in (100, 250, 1250, 4000, 8000, 14000, end):
+            if i % span == 0 or i in (100, 250, 1250, 2250, 4000, 8000, 14000, end):
                 h[-1].update(track())
+                if not finite_record(h[-1]):
+                    fail("Nonfinite online or teacher diagnostics")
+                warn = warnings_for(h[-1]["online"])
+                h[-1]["cos_warning"] = warn
+                if i % span == 0 and warn and not net.monitor.get("warning_step"):
+                    net.monitor["warning_step"] = i
+                    checkpoint(folder / f"warn_{i}.pt", net, opt, i, args, h)
                 if i == 1250:
+                    h[-1]["prefix_cos_warning"] = warn
                     z = h[-1]["online"]
                     wide_mon = net.monitor.get("wide", False)
                     if not (
                         not unhealthy(z, net.monitor["base"], 2, wide_mon)
                         and not unhealthy(z, net.monitor["base"], 3, wide_mon)
-                        and z["C2_cos"] < 0.97
-                        and z["C3_cos"] < 0.97
+                        and not any(
+                            degraded(z, net.monitor["base"], lv) for lv in (2, 3)
+                        )
                     ):
                         fail("Unhealthy online prefix before teacher sync")
                     h[-1]["ema_before_sync"] = h[-1]["ema"]
                     net.teacher.load_state_dict(net.encoder.state_dict(), strict=True)
                     h[-1]["ema"] = diagnose(net.teacher, panel)
                     h[-1]["teacher_synced"] = True
-                if i in (1250, 4000, end):
+                if i in (1250, 2250, 4000, end):
                     h[-1]["ema_extra"] = extra_panels()
                     if not all(
                         math.isfinite(q)
@@ -523,16 +592,17 @@ def run(name, stop_at, init_prefix, resume, **args):
                     fail("Nonfinite diagnostics")
                 if i % span == 0 and i - span >= 1250:
                     net.monitor["epochs"].append(h[-1]["online"])
-                    if collapsed(
+                    reason = collapse_reason(
                         net.monitor["epochs"],
                         net.monitor["base"],
                         net.monitor.get("wide", False),
-                    ):
-                        fail("Individual layer collapse")
+                    )
+                    if reason:
+                        fail(reason)
 
-            if i in (1250, 4000, 8000, 14000, total):
+            if i in (1250, 2250, 4000, 8000, 14000, total):
                 snap()
-            if i % 750 == 0 or i in (1250, 4000, 8000, 14000, end):
+            if i % 750 == 0 or i in (1250, 2250, 4000, 8000, 14000, end):
                 checkpoint(path, net, opt, i, args, h)
         save(folder / "history.json", h)
         save(folder / "status.json", {"step": i, "total": total})

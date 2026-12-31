@@ -50,6 +50,8 @@ def census():
     vocab = set()
     qty = {}
     curves = {}
+    from .descriptors import audit_processing
+    states = Counter()
     platforms = defaultdict(Counter)
     counts = Counter()
     coverage = defaultdict(Counter)
@@ -67,6 +69,7 @@ def census():
                 )
                 cov["joint_nodes"] += int(bool(d.obs[i].get("joint_response")))
                 for j, band in enumerate(v.bands):
+                    states[v.platform, band.quantity, v.processing[j]] += 1
                     j = channel_index(d.obs[i], j, len(v.bands))
                     p = band.physics
                     qty[d.obs[i]["payload"], j] = band.quantity
@@ -204,7 +207,7 @@ def census():
     save(
         DEST / "index.json",
         dict(
-            version=10,
+            version=11,
             eligible=m["eligible"],
             changes=changes,
             clock={i: o["_clock"] for i, o in d.obs.items()},
@@ -213,8 +216,9 @@ def census():
     save(
         DEST / "census.json",
         {
-            "version": 10,
+            "version": 11,
             "platforms": platforms,
+            "processing": audit_processing(states),
             "center_mismatches": 0,
             "missing_wavelength": {
                 "SPACENET_VHR": "train npz data+bbox only, MS order undocumented",
