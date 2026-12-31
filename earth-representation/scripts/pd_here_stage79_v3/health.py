@@ -58,8 +58,8 @@ def diagnose(enc, b, full=False):
     was = enc.training
     enc.eval()
     try:
-        tok, _ = enc.tokens(b, True)
-        levels = enc.backbone_forward(tok)
+        tok, desc = enc.tokens(b, True)
+        levels = enc.backbone_forward(tok, enc.condition(b, desc, True))
         ok = b.qa.any((2, 3))
         result = {}
         if full:
@@ -104,8 +104,8 @@ def sensitivity(enc, b, lo, hi):
     def run(x):
         a = copy(b)
         a.x = x
-        h, _ = enc.tokens(a, True)
-        f = enc.backbone_forward(h)[2]
+        h, desc = enc.tokens(a, True)
+        f = enc.backbone_forward(h, enc.condition(a, desc, True))[2]
         return h.flatten(1, 2), f
 
     mask = b.qa.any((2, 3))
@@ -271,7 +271,10 @@ def contrasts(enc, d, stats, bad, device="cuda"):
         ids = list(sites.values())[start : start + 4]
         b = bundle(d, [(i, []) for i in ids], stats, None, cross=False, device=device)
         tok, desc = enc.tokens(b, True)
-        features = [tok.flatten(1, 2), *enc.backbone_forward(tok)[:3]]
+        features = [
+            tok.flatten(1, 2),
+            *enc.backbone_forward(tok, enc.condition(b, desc, True))[:3],
+        ]
         for j, i in enumerate(ids):
             v = d.get(i)
             centers = [band.physics.center for band in v.bands]
@@ -333,7 +336,7 @@ def audit(enc, b, d, stats, name):
             desc,
             enc.entry.kernels(desc),
             h,
-            *enc.backbone_forward(h),
+            *enc.backbone_forward(h, enc.condition(one, desc, True)),
         ]
 
     def stats_diff(a, b):
@@ -447,7 +450,7 @@ def audit(enc, b, d, stats, name):
         entry = enc.entry
         return F.layer_norm(
             entry.proj.weight.double() @ h,
-            (128,),
+            entry.norm.normalized_shape,
             entry.norm.weight.double(),
             entry.norm.bias.double(),
             entry.norm.eps,

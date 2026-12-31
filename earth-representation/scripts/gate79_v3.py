@@ -1,4 +1,4 @@
-"""Stage 79 joint descriptor v7. Census, then immutable step-zero checks."""
+"""Stage 79 joint descriptor v8. Census, then immutable step-zero checks."""
 
 import argparse
 import os
@@ -20,6 +20,9 @@ if __name__ == "__main__":
         choices=("environment", "stats", "census", "check"),
         default="check",
     )
+    parser.add_argument(
+        "--arch", choices=("base", "scratch_wide", "shallow_phys"), default="base"
+    )
     parser.add_argument("--desc-mode", choices=("phys", "id"), default="phys")
     parser.add_argument("--seed", type=int, default=73)
     opts = parser.parse_args()
@@ -38,4 +41,4 @@ if __name__ == "__main__":
     else:
         from pd_here_stage79_v3.gate import check
 
-        check(opts.desc_mode, opts.seed)
+        check(opts.desc_mode, opts.seed, opts.arch)

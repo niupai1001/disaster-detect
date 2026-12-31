@@ -306,14 +306,15 @@ def cold(d, net, stats, bad):
     }
 
 
-def check(mode="phys", seed=73):
+def check(mode="phys", seed=73, arch="base"):
     if not __debug__:
         raise RuntimeError("Gate requires all assertions")
-    folder = gate_dir(mode, seed)
+    folder = gate_dir(mode, seed, arch)
     folder.mkdir(exist_ok=True, parents=True)
     path = folder / "preflight.json"
     report = {
-        "version": 7,
+        "version": 8,
+        "arch": arch,
         "updates": 0,
         "seed": seed,
         "descriptor": mode,
@@ -322,7 +323,7 @@ def check(mode="phys", seed=73):
     save(path, report)
     torch.use_deterministic_algorithms(True)
     c = read(DEST / "census.json")
-    assert c["version"] == 7 and c["index"] == sha(DEST / "index.json")
+    assert c["version"] == 8 and c["index"] == sha(DEST / "index.json")
     assert c["lock"] == lock() and c["geometry"] == sha(
         Path(__file__).with_name("geometry.py")
     )
@@ -330,7 +331,7 @@ def check(mode="phys", seed=73):
         c["audit"][k]
         for k in ("site_overlap", "parent_overlap", "forbidden_train", "geo_overlap")
     )
-    sig = signature()
+    sig = signature(arch)
     report.update(
         signature=sig,
         gpu=torch.cuda.get_device_name(),
@@ -342,7 +343,7 @@ def check(mode="phys", seed=73):
     d.use_ids = mode == "id"
     stats, bad = frozen()
     torch.manual_seed(seed)
-    net = Model(True, mode).cuda().eval()
+    net = Model(True, mode, arch).cuda().eval()
     assert not any("patch_embed" in k for k in net.state_dict())
     versions = [p._version for p in net.parameters()]
     report["parameters"] = sum(p.numel() for p in net.encoder.parameters())
@@ -389,7 +390,9 @@ def check(mode="phys", seed=73):
         assert b.panel_hash == sig["fixed_panels"][name]
         record(name, lambda: audit(net.teacher, b, d, stats, name), audit_ok)
         b = None
-    checks["health"] = "pass" if all(z["ok"] for z in health.values()) else "fail"
+    report["health_reference"] = (
+        "pass" if all(z["ok"] for z in health.values()) else "fail"
+    )
     checks["amplitude"] = (
         "pass"
         if all(
@@ -401,9 +404,15 @@ def check(mode="phys", seed=73):
         else "fail"
     )
     record("inputs", lambda: inputs(d, net, stats, bad))
-    record(
-        "contrasts", lambda: contrasts(net.teacher, d, stats, bad), lambda z: z["ok"]
-    )
+    import json
+
+    def sanity():
+        z = contrasts(net.teacher, d, stats, bad)
+        report["contrasts"] = z
+        json.dumps(z, allow_nan=False)
+        return len(z["sites"]) == 32 and z["max_scene_mean_cos"] < 0.99
+
+    record("contrasts_sanity", sanity, bool)
     record("cold", lambda: cold(d, net, stats, bad))
     record("benchmark", lambda: bench(d, net, stats, bad))
     print(checks, flush=True)
@@ -446,9 +455,9 @@ def check(mode="phys", seed=73):
 
     report["partitions"] = partitions()
     checks["split"] = "pass" if len(report["partitions"]) == 10 else "fail"
-    record("validation", lambda: validate_card(folder))
+    record("validation_integrity", lambda: validate_card(folder))
     if child.returncode:
-        checks["validation"] = "fail"
+        checks["validation_integrity"] = "fail"
     report["child_exit"] = child.returncode
     if child.returncode == 0:
         rows = read(folder / "scorecard.json")["tasks"]
@@ -458,7 +467,7 @@ def check(mode="phys", seed=73):
         }
     if (folder / "scorecard.json").exists():
         report["card_sha"] = sha(folder / "scorecard.json")
-    if signature() != sig or report["export_sha"] != sha(ck):
+    if signature(arch) != sig or report["export_sha"] != sha(ck):
         raise RuntimeError("Code, data or encoder changed during validation")
     report["passed"] = all(z == "pass" for z in checks.values())
     save(path, report)

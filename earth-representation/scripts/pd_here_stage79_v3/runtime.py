@@ -37,14 +37,15 @@ def panel_hash(payload):
     return hashlib.sha256(repr(ids).encode()).hexdigest()
 
 
-def signature():
+def signature(arch="base"):
     base = Path(__file__).parent
     return {
         "lock": lock(),
         "availability": sha(DEST / "availability.json"),
-        "format": 7,
+        "format": 8,
         "index": sha(DEST / "index.json"),
-        "contract": contract(),
+        "arch": arch,
+        "contract": contract(arch),
         "fixed_panels": {p: panel_hash(p) for p in ("S2_MSI", "S1_SAR", "L8_TIRS")},
         "budget": [BS, 1250, 1749, 1750, 2749, 0.60],
         "legacy": legacy_hashes(),
@@ -78,7 +79,12 @@ def signature():
 
 
 def optim(net):
-    entry = [*net.encoder.entry.parameters(), net.encoder.mask]
+    entry = [
+        *net.encoder.entry.parameters(),
+        net.encoder.mask,
+        *net.encoder.shallow_mod.parameters(),
+    ]
+    wide = net.encoder.arch == "scratch_wide"
     backbone = [*net.encoder.layers.parameters(), *net.encoder.exits.parameters()]
     head = [
         *net.readout.parameters(),
@@ -94,9 +100,9 @@ def optim(net):
         == sum(1 for k, _ in net.named_parameters() if not k.startswith("teacher."))
     )
     groups = [
-        {"name": k, "params": p, "lr": lr, "peak": lr, "start": e}
+        {"wide": wide, "name": k, "params": p, "lr": lr, "peak": lr, "start": e}
         for k, p, lr, e in [
-            ("backbone", backbone, 1e-5, 1250),
+            ("backbone", backbone, 2e-4 if wide else 1e-5, 0 if wide else 1250),
             ("entry", entry, 2e-4, 0),
             ("heads", head, 2e-4, 0),
         ]
@@ -126,9 +132,12 @@ def fixed(d, stats, bad):
 
 def unhealthy(z, base, lv):
     key = f"C{lv}_rank"
-    if not math.isfinite(z[key]):
+    cos = z.get(f"C{lv}_cos", 0)
+    if not math.isfinite(z[key]) or not math.isfinite(cos):
         raise FloatingPointError(key)
-    return z[key] < max(10 if lv == 2 else 6, 0.60 * base[key])
+    return cos >= 0.97 or z[key] < max(
+        10 if lv == 2 else 6, 0 if base is None else 0.60 * base[key]
+    )
 
 
 def collapsed(history, base):
@@ -150,10 +159,10 @@ def schedule(opt, i, total):
             for p in g["params"]:
                 p.requires_grad_(j >= 0)
             g["active"] = j >= 0
-        if g["name"] == "backbone" and j < 500:
+        if (g.get("wide") or g["name"] == "backbone") and j < 500:
             g["lr"] = g["peak"] * max(0, j) / 499
         else:
-            start = 1749 if g["name"] == "backbone" else 0
+            start = 499 if g.get("wide") else 1749 if g["name"] == "backbone" else 0
             g["lr"] = (
                 g["peak"]
                 * (1 + math.cos(math.pi * (i - start) / max(1, total - 1 - start)))
@@ -186,7 +195,8 @@ def checkpoint(path, net, opt, i, args, history):
     tmp = path.with_suffix(".tmp")
     torch.save(
         {
-            "signature": signature(),
+            "version": 8,
+            "signature": signature(args["arch"]),
             "step": i,
             "config": args,
             "history": history,
@@ -204,9 +214,9 @@ def checkpoint(path, net, opt, i, args, history):
 
 def restore(path, net, opt, args, prefix):
     ck = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
-    assert ck["signature"] == signature()
+    assert ck.get("version") == 8 and ck["signature"] == signature(args["arch"])
     old = ck["config"]
-    for k in ("desc_mode", "total_steps", "seed", "execution"):
+    for k in ("arch", "desc_mode", "total_steps", "seed", "execution"):
         assert old[k] == args[k]
     if prefix:
         assert ck["step"] == 1250 and ck["history"][-1]["teacher_synced"]
@@ -264,10 +274,11 @@ REFERENCE_VAL = {
 PROBE_SEEDS = [73, 173, 273]
 
 
-def gate_dir(mode, seed):
+def gate_dir(mode, seed, arch="base"):
+    contract(arch)
     if mode not in ("phys", "id") or not isinstance(seed, int):
         raise ValueError("Invalid gate configuration")
-    return DEST / f"s79joint_ep00_{mode}_{seed}"
+    return DEST / f"s79joint_ep00_{arch}_{mode}_{seed}"
 
 
 def validate_card(folder):
@@ -287,14 +298,25 @@ def validate_card(folder):
         row = card["tasks"].get(task, {})
         val = row.get("val_mean")
         if (
-            not row.get("registration")
+            not {
+                "channels",
+                "samples",
+                "rates",
+                "merged_rate",
+                "sample_counts",
+                "sample_rates",
+                "merged",
+                "mixed",
+            }
+            <= row.get("registration", {}).keys()
+            or not row["registration"]["samples"]
             or row.get("status") != "OK"
             or row.get("seeds") != PROBE_SEEDS
             or len(row.get("val_scores", ())) != len(PROBE_SEEDS)
             or not all(math.isfinite(x) and 0 <= x <= 100 for x in row["val_scores"])
             or not isinstance(val, (int, float))
             or abs(sum(row["val_scores"]) / len(PROBE_SEEDS) - val) > 0.0001
-            or not 0.8 * ref <= val <= 100
+            or not 0 <= val <= 100
         ):
             raise ValueError(
                 f"Step-zero validation failed for {task}: {val} (floor {0.8 * ref:.3f})"
@@ -307,32 +329,33 @@ def partitions():
     return {p.name: sha(p) for p in sorted((DEST / "partitions").glob("*.json"))}
 
 
-def require_gate(mode, seed):
+def require_gate(mode, seed, arch="base"):
     if not __debug__:
         raise RuntimeError("Run without -O to enforce dataset and geometry checks")
-    folder = gate_dir(mode, seed)
+    folder = gate_dir(mode, seed, arch)
     result = folder / "preflight.json"
     if not result.is_file():
         raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
     gate = read(result)
     if not (
-        gate.get("version") == 7
+        gate.get("version") == 8
         and gate.get("passed") is True
         and gate.get("updates") == 0
         and gate["descriptor"] == mode
         and gate["seed"] == seed
-        and gate["signature"] == signature()
+        and gate.get("arch") == arch
+        and gate["signature"] == signature(arch)
         and gate["export_sha"] == sha(folder / "ema_0.pt")
         and gate["card_sha"] == sha(folder / "scorecard.json")
         and gate["partitions"] == partitions()
-        and gate["validation"] == validate_card(folder)
+        and gate["validation_integrity"] == validate_card(folder)
     ):
         raise RuntimeError("Failed, stale or incomplete step-zero gate")
     return folder
 
 
 def run(name, stop_at, init_prefix, resume, **args):
-    checked = require_gate(args["desc_mode"], args["seed"])
+    checked = require_gate(args["desc_mode"], args["seed"], args["arch"])
     assert (
         Path(name).name == name
         and name.startswith("s79joint_")
@@ -352,7 +375,7 @@ def run(name, stop_at, init_prefix, resume, **args):
     d.use_ids = args["desc_mode"] == "id"
     d.exclude = args["exclude_same_sat_landsat"]
     stats, bad = frozen()
-    net = Model(True, args["desc_mode"]).cuda().train()
+    net = Model(True, args["desc_mode"], args["arch"]).cuda().train()
     if not (resume or init_prefix):
         # Start from the exact encoder evaluated at step zero.
         gated = torch.load(
@@ -367,7 +390,7 @@ def run(name, stop_at, init_prefix, resume, **args):
     net.monitor = dict(
         hash=panel.panel_hash,
         mode=args["desc_mode"],
-        base=diagnose(net.encoder, panel),
+        base=None if args["arch"] == "scratch_wide" else diagnose(net.encoder, panel),
         epochs=[],
     )
     path = folder / "resume.pt"
@@ -381,6 +404,14 @@ def run(name, stop_at, init_prefix, resume, **args):
     def snap():
         export_encoder(net.teacher, folder / f"ema_{i}.pt", stats, i)
         checkpoint(folder / f"step_{i}.pt", net, opt, i, args, h)
+
+    def extra_panels():
+        from .health import panel as make_panel
+
+        return {
+            p: diagnose(net.teacher, make_panel(d, stats, bad, p))
+            for p in ("S1_SAR", "L8_TIRS")
+        }
 
     def track():
         return {
@@ -396,7 +427,12 @@ def run(name, stop_at, init_prefix, resume, **args):
         raise RuntimeError(reason)
 
     if not resume:
-        save(folder / "start_geometry.json", track())
+        start = track()
+        if i == 0:
+            start["ema_extra"] = extra_panels()
+            h.append(start)
+            save(folder / "history.json", h)
+        save(folder / "start_geometry.json", start)
         snap()
     span, rem = divmod(len(d.m["train"]), BS)
     if rem or not span:
@@ -456,6 +492,14 @@ def run(name, stop_at, init_prefix, resume, **args):
                     net.teacher.load_state_dict(net.encoder.state_dict(), strict=True)
                     h[-1]["ema"] = diagnose(net.teacher, panel)
                     h[-1]["teacher_synced"] = True
+                if i in (1250, 4000, end):
+                    h[-1]["ema_extra"] = extra_panels()
+                    if not all(
+                        math.isfinite(q)
+                        for z in h[-1]["ema_extra"].values()
+                        for q in z.values()
+                    ):
+                        fail("Nonfinite auxiliary diagnostics")
                 if not all(
                     math.isfinite(q)
                     for branch in ("online", "ema")

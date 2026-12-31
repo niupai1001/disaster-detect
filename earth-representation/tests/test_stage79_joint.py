@@ -343,7 +343,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 7 and meta["step"] == 0
+    assert meta["version"] == 8 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -362,7 +362,10 @@ def test_contrasts_by_site_and_negative_control():
             h = b.x.mean(-1).reshape(-1, 56, 56, 10)
             return h, torch.eye(10).expand(len(h), -1, -1)
 
-        def backbone_forward(self, h):
+        def condition(self, *args):
+            return None
+
+        def backbone_forward(self, h, cond=None):
             return [
                 torch.nn.functional.avg_pool2d(h.permute(0, 3, 1, 2), k)
                 .flatten(2)
@@ -389,7 +392,7 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     save(folder / "preflight.json", {"passed": False})
     with pytest.raises(RuntimeError):
         runtime.require_gate("phys", 73)
-    monkeypatch.setattr(runtime, "signature", lambda: {"v": 1})
+    monkeypatch.setattr(runtime, "signature", lambda *args: {"v": 1})
     file = folder / "ema_0.pt"
     file.write_bytes(b"fixture")
     card = {
@@ -401,7 +404,16 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
         "seeds": runtime.PROBE_SEEDS,
         "tasks": {
             k: {
-                "registration": {"samples": 1},
+                "registration": dict(
+                    samples=1,
+                    channels={"unique": 1},
+                    rates={},
+                    merged_rate=0,
+                    sample_counts={},
+                    sample_rates={},
+                    merged=0,
+                    mixed=False,
+                ),
                 "status": "OK",
                 "val_mean": v,
                 "seeds": runtime.PROBE_SEEDS,
@@ -412,7 +424,8 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
-        "version": 7,
+        "version": 8,
+        "arch": "base",
         "passed": True,
         "seed": 73,
         "export_sha": sha(file),
@@ -420,7 +433,7 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
         "updates": 0,
         "signature": runtime.signature(),
         "descriptor": "phys",
-        "validation": runtime.validate_card(folder),
+        "validation_integrity": runtime.validate_card(folder),
         "partitions": runtime.partitions(),
     }
     save(folder / "preflight.json", report)
@@ -681,7 +694,7 @@ def test_split_sentinel(tmp_path, monkeypatch):
         ds.load_sen1floods11_s1(splits=("train", "val"))
 
 
-def test_v7_raw_partition_loader_sentinel(tmp_path, monkeypatch):
+def test_v8_raw_partition_loader_sentinel(tmp_path, monkeypatch):
     from pd_here_stage79_v3 import partitions as pp
     from eo_scorecard import datasets
     import tifffile
@@ -795,7 +808,7 @@ def test_exclusion_and_h1_rows(monkeypatch):
     assert {r["dt_days"] for r in report["records"]} == {0, 1}
 
 
-@pytest.mark.parametrize("legacy", [5, 6])
+@pytest.mark.parametrize("legacy", [5, 6, 7])
 def test_legacy_cannot_load(tmp_path, legacy):
     ck = tmp_path / "old.pt"
     torch.save(
@@ -827,7 +840,12 @@ def test_auxiliary_stokes(tmp_path):
     w = e.kernels(e.operator(raw)).flatten(2)
     assert torch.nn.functional.cosine_similarity(w[:, 0], w[:, 1]).abs() < 0.5
     save(tmp_path / "census.json", {"vocab": [["X", 0]], "identity_map": {}})
-    for b in (view(), view(thermal()), view((replace(base, rx_pol="insensitive"),)), v):
+    for b in (
+        view(),
+        view(thermal()),
+        view((replace(base, tx_pol=None, rx_pol="insensitive"),)),
+        v,
+    ):
         identity = b is v
         data = ph.physical([b], [dict(payload="X")], "cpu", identity=identity)
         assert not ph.fields(data)[1].any()
@@ -840,39 +858,74 @@ def test_auxiliary_stokes(tmp_path):
         assert torch.equal(op(data), before)
 
 
-def test_free_generator_subspaces():
-    from pd_here_stage79_v3.model import K_DC
+@pytest.mark.parametrize("dim", [128, 256])
+def test_isotropic(dim):
+    e = Entry("phys", dim)
+    g = e.generate.weight.view(dim, 33, 128)
+    assert g[:, :16].sum(1).norm(dim=1).gt(0).all()
+    assert g[:, :16].std(1).norm(dim=1).gt(0).all()
+    pix, m, b = [a.square().mean().sqrt() for a in g.split([16, 16, 1], 1)]
+    torch.testing.assert_close(torch.stack([m, b]) / pix, torch.tensor([0.25, 0.25]))
+    rx = replace(radar()[0], tx_pol=None)
+    assert ph.fields(pack(view((rx,))).raw)[1][0, 0, 3] == -1
 
-    e = Entry("phys")
-    g = e.generate.weight.view(128, 33, 128)
-    dc, ac = g[:K_DC, :16], g[K_DC:, :16]
-    assert torch.equal(dc, dc[:, :1].expand_as(dc))
-    assert ac.sum(1).abs().max() < 1e-7
+
+def test_architectures(tmp_path, monkeypatch):
+    from pd_here_stage79_v3.model import Encoder
+
+    a = pack(view(n=224))
+    torch.manual_seed(73)
+    base = Encoder(False).eval()
+    torch.manual_seed(73)
+    mod = Encoder(False, arch="shallow_phys").eval()
+    assert len(mod.shallow_mod) == 4
+    for k, t in base.state_dict().items():
+        assert torch.equal(t, mod.state_dict()[k])
+    with torch.no_grad():
+        expected = base(a)[0]
+        assert torch.equal(base.tokens(a)[0], mod.tokens(a)[0])
+    del base
+    out = mod(a)[0]
+    assert all(torch.equal(x, y) for x, y in zip(expected, out))
+    out[-1][:, :, 0].sum().backward()
+    assert all(m[1].weight.grad.norm() > 0 for m in mod.shallow_mod)
+    assert mod.entry.operator.phase.weight.grad.norm() > 0
+    with torch.no_grad():
+        for m in mod.shallow_mod:
+            m[1].weight.normal_(0, 0.003)
+    a.vis[:, :, 0] = False
+    with torch.no_grad():
+        before = mod(a)[0]
+        a.x[:, :, 0] = 999
+        a.raw[2][:, 0] += 31
+        assert all(torch.equal(x, y) for x, y in zip(before, mod(a)[0]))
+    d = mod.tokens(a)[1]
+    c = mod.condition(a, d)
+    other = d.clone()
+    other[:, 0] += 20
+    assert torch.equal(c, mod.condition(a, other))
+    a.vis = a.vis.flip(2)
+    torch.testing.assert_close(c, mod.condition(a, d.flip(1)))
+    a.vis.zero_()
+    assert not mod.condition(a, d).any()
+    del mod, out, d, c, other
+    net = Model(True, arch="scratch_wide")
+    assert 80e6 < sum(p.numel() for p in net.encoder.parameters()) < 105e6
+    with torch.no_grad():
+        assert [tuple(x.shape[1:]) for x in net.encoder(a, True)[0]] == [
+            (3136, 256),
+            (784, 512),
+            (196, 1024),
+            (49, 1024),
+        ]
+    opt = runtime.optim(net)
+    for i, lr in [(0, 0), (499, 0.0002), (3999, 0)]:
+        runtime.schedule(opt, i, 4000)
+        assert all(g["active"] and g["lr"] == lr for g in opt.param_groups)
     assert (
-        abs(
-            float(
-                dc.detach().norm(dim=(1, 2)).mean()
-                / ac.detach().norm(dim=(1, 2)).mean()
-            )
-            - 15**-0.5
-        )
-        < 1e-6
+        ev.validation_path(tmp_path / "ema_20.pt", 20).name
+        == "ema_20_val_scorecard.json"
     )
-    pixel, missing, bias = [x.square().mean().sqrt() for x in g.split([16, 16, 1], 1)]
-    torch.testing.assert_close(
-        torch.stack([missing, bias]) / pixel, torch.tensor([0.25, 0.25])
-    )
-    w = e.kernels(torch.randn(5, 128))
-    assert w.mean(-2).abs().max() < 1e-6 and w[:, K_DC:, :16].sum(-1).abs().max() < 2e-6
-    (w * torch.randn_like(w)).sum().backward()
-    grad = e.generate.weight.grad.view_as(g)
-    assert grad.norm(dim=-1).gt(0).all()
-    assert grad[K_DC:, :16].sum(1).norm(dim=-1).gt(0).all()
-    b = pack(view(thermal()))
-    b.x.fill_(305.0)
-    a = e(b)[0]
-    b.x.fill_(315.0)
-    assert (a - e(b)[0]).square().mean() > 1e-8
 
 
 def test_centered_oracle_and_cv_isolation():
@@ -885,3 +938,29 @@ def test_centered_oracle_and_cv_isolation():
     rows[16:] = [(f, -y * 3) for f, y in rows[16:]]
     after = linear_contrast(rows)["nir_red"]
     assert before["cv"]["within_alpha"] == after["cv"]["within_alpha"]
+
+
+@pytest.mark.parametrize("arch", ["scratch_wide", "shallow_phys"])
+def test_frozen_arch_reload(arch, monkeypatch, tmp_path):
+    monkeypatch.setattr(ev, "DEST", tmp_path)
+    monkeypatch.setattr(ev, "OUT", tmp_path)
+    monkeypatch.setattr(ev, "frozen", lambda: (REFERENCES, set()))
+    for name in ("census", "manifest"):
+        save(tmp_path / (name + ".json"), {})
+    net = ev.Encoder(False, arch=arch).eval()
+    f = tmp_path / "ema_20.pt"
+    ev.export_encoder(net, f, REFERENCES, 20)
+    enc, meta = ev.load_encoder(f, "cpu")
+    assert meta["arch"] == arch and meta["step"] == 20
+    assert all(
+        torch.equal(a, b)
+        for a, b in zip(net.parameters(), enc.parameters(), strict=True)
+    )
+    assert not any(p.requires_grad for p in enc.parameters())
+
+
+def test_absolute_monitor():
+    z = dict(C2_rank=11, C3_rank=7, C2_cos=0.96, C3_cos=0.96)
+    assert not runtime.collapsed([z] * 3, None)
+    assert runtime.collapsed([dict(z, C3_cos=0.97)] * 3, None)
+    assert runtime.collapsed([z] * 3, dict(C2_rank=40, C3_rank=20))

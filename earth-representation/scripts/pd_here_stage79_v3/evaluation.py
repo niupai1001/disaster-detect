@@ -16,7 +16,9 @@ from .geometry import days, protected, stratum, evaluate, lineage
 from .physics import register, OMEGA, KXY, OT
 
 
-def contract():
+def contract(arch="base"):
+    if arch not in ARCHES:
+        raise ValueError(arch)
     return dict(
         omega=OMEGA.tolist(),
         kxy=KXY.tolist(),
@@ -24,15 +26,16 @@ def contract():
         width=33,
         pol_dims=15,
         pol_init="pi/4",
-        entry_init=dict(k_dc=K_DC, dc_ac_ratio="1/sqrt(15)"),
-        version=7,
+        entry_init="isotropic",
+        arch=arch,
+        version=8,
         scale="pi/8",
         gain=[1, 0.25, 0.25],
         units=REFERENCES,
     )
 
 
-from .model import Encoder, K_DC
+from .model import Encoder, ARCHES
 
 
 def export_encoder(enc, path, stats, step=0):
@@ -41,8 +44,9 @@ def export_encoder(enc, path, stats, step=0):
     torch.save(
         {
             "format": "pd_here_stage79_joint",
-            "version": 7,
-            "contract": contract(),
+            "version": 8,
+            "arch": enc.arch,
+            "contract": contract(enc.arch),
             "input_mode": getattr(enc, "input_mode", "dual"),
             "backbone": getattr(enc, "backbone", "swin_base"),
             "step": step,
@@ -60,8 +64,8 @@ def load_encoder(path, device="cuda", *, for_inference=False):
     ck = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     if (
         ck.get("format") != "pd_here_stage79_joint"
-        or ck.get("version") != 7
-        or ck.get("contract") != contract()
+        or ck.get("version") != 8
+        or ck.get("contract") != contract(ck.get("arch"))
         or ck.get("stats") != REFERENCES
     ):
         raise ValueError("Incompatible joint encoder or measurement units")
@@ -77,7 +81,7 @@ def load_encoder(path, device="cuda", *, for_inference=False):
     input_mode = ck.get("input_mode", "single")
     backbone = ck.get("backbone", "swin_base")
     with torch.random.fork_rng(devices=[]):
-        enc = Encoder(False, input_mode=input_mode, backbone=backbone)
+        enc = Encoder(False, input_mode=input_mode, backbone=backbone, arch=ck["arch"])
     enc.load_state_dict(ck.pop("encoder"), strict=True)
     return enc.eval().requires_grad_(False).to(device), ck
 
@@ -685,10 +689,10 @@ def validation_only(ck, probe):
     )
     adapter = ScoreAdapter(ck, "stage79_v3", ref, NS(ea=ea))
     adapter.audit = True
-    if adapter.meta["step"] != 0 or any(
+    if adapter.meta["step"] < 0 or any(
         p.requires_grad for p in adapter.enc.parameters()
     ):
-        raise ValueError("Gate 0 requires a frozen step-zero export")
+        raise ValueError("Expected frozen v8 encoder")
     report = {
         "name": ck.parent.name,
         "adapter": "stage79_v3",
@@ -771,6 +775,36 @@ def validation_only(ck, probe):
             "closed_scores": result["val_scores"] if closed else None,
             **result,
         }
-        save(ck.parent / "scorecard.json", report)
+        save(validation_path(ck, adapter.meta["step"]), report)
         print(task, result["val_mean"], flush=True)
         del ds, splits, feats, tr, va
+
+
+def validation_path(ck, step):
+    return ck.parent / (
+        "scorecard.json" if step == 0 else f"{ck.stem}_val_scorecard.json"
+    )
+
+
+@torch.no_grad()
+def train_diag(ck):
+    from .health import contrasts, diagnose, panel
+    from .data import Inputs, save
+
+    enc, meta = load_encoder(ck)
+    d = Inputs()
+    d.use_ids = enc.input_mode == "id"
+    stats, bad = frozen()
+    result = dict(
+        step=meta["step"],
+        arch=enc.arch,
+        health={},
+        contrasts=contrasts(enc, d, stats, bad),
+    )
+    for k in ("S2_MSI", "S1_SAR", "L8_TIRS"):
+        b = panel(d, stats, bad, k)
+        result["health"][k] = dict(**diagnose(enc, b, True), ids=b.ids)
+        if k == "S1_SAR":
+            w = enc.entry.kernels(enc.entry.operator(b.raw)).flatten(2)
+            result["vv_vh_cos"] = F.cosine_similarity(w[:, 0], w[:, 1]).tolist()
+    save(ck.parent / f"{ck.stem}_train_diag.json", result)

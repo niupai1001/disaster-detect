@@ -252,7 +252,7 @@ def feature(b, pitch, native, meta, time, joint=None, identity=False):
     ex, det = meta.get("excitation"), meta.get("detector")
     tx, rx = stokes(b.tx_pol), stokes(b.rx_pol)
     pol = (0.0,) * 15
-    if not identity and any(tx[:3]) and any(rx[:3]):
+    if not identity and (any(tx[:3]) or any(rx[:3])):
         pol = (*tx[:3], *rx[:3], *np.outer(tx[:3], rx[:3]).ravel())
     ctx = (
         *info,

@@ -181,7 +181,7 @@ def census():
     save(
         DEST / "index.json",
         dict(
-            version=7,
+            version=8,
             eligible=m["eligible"],
             changes=changes,
             clock={i: o["_clock"] for i, o in d.obs.items()},
@@ -190,7 +190,7 @@ def census():
     save(
         DEST / "census.json",
         {
-            "version": 7,
+            "version": 8,
             "curves": list(curves.values()),
             "quantities": [qty[k] for k in sorted(vocab)],
             "index": sha(DEST / "index.json"),

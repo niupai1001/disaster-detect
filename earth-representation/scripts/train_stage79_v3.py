@@ -12,10 +12,13 @@ if __name__ == "__main__":
     from pd_here_stage79_v3.runtime import run
 
     p = argparse.ArgumentParser(
-        description="Joint v7 only. Requires matching passed zero-step gates."
+        description="Joint v8 only. Requires matching passed zero-step gates."
     )
     p.add_argument(
         "--name", required=True, help="New run name beginning with s79joint_"
+    )
+    p.add_argument(
+        "--arch", choices=("base", "scratch_wide", "shallow_phys"), default="base"
     )
     p.add_argument("--desc-mode", choices=["phys", "id"], required=True)
     p.add_argument("--pair-mode", choices=["u", "j_nocj", "j_cj"], required=True)

@@ -1,4 +1,4 @@
-"""Joint v7 entry: scorecard via official adapter API, or H1/probe for a run."""
+"""Joint v8 entry: scorecard via official adapter API, or H1/probe for a run."""
 
 import gc
 import os
@@ -428,7 +428,9 @@ if __name__ == "__main__":
         torch.cuda.empty_cache()
         return result
 
-    if mode == "validation":
+    if mode == "train-diag":
+        ev.train_diag(Path(sys.argv[1]))
+    elif mode == "validation":
         ev.validation_only(Path(sys.argv[1]), fast_train_eval_linear_readout)
     elif mode == "scorecard":
         import eo_scorecard.readout as ro
@@ -484,10 +486,10 @@ if __name__ == "__main__":
             ck = torch.load(
                 folder / "resume.pt", map_location="cpu", weights_only=True, mmap=True
             )
-            assert ck["signature"] == signature()
+            assert ck["signature"] == signature(ck["config"]["arch"])
             if ck["config"]["pair_mode"] == "u":
                 raise ValueError("No trained cross head")
-            net = Model(False, ck["config"]["desc_mode"])
+            net = Model(False, ck["config"]["desc_mode"], ck["config"]["arch"])
             d.use_ids = ck["config"]["desc_mode"] == "id"
             net.load_state_dict(ck["net"])
             report = getattr(ev, mode)(d, net.cuda().eval(), ev.frozen()[0])

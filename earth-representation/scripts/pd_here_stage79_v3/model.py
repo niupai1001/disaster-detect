@@ -6,10 +6,10 @@ from copy import deepcopy
 import timm
 import torch
 import torch.nn.functional as F
-from pd_here_stage76.model import PhysicalReadout
+from pd_here_stage76.model import PhysicalReadout as LegacyReadout
 from pd_here_stage76.objective import average, by_band, reduce_sources
 from pd_here_stage79_v2.model import (
-    GraphAccel,
+    GraphAccel as LegacyGraph,
     area_features,
     area_read,
     equal_source,
@@ -38,56 +38,98 @@ def pool(v, s, ok):
     return (logits.softmax(-2) * ok[..., None] * v.float()).sum(-2)
 
 
-K_DC = 32
+ARCHES = ("base", "scratch_wide", "shallow_phys")
+BASE_WIDTHS = (128, 256, 512, 1024)
 
 
-def _complement(n):
-    # Columns span the orthogonal complement of the constant vector.
-    return torch.linalg.qr(torch.ones(n, 1, dtype=torch.float64), mode="complete").Q[
-        :, 1:
-    ]
+class PhysicalReadout(LegacyReadout):
+    def __init__(self, widths):
+        super().__init__()
+        if widths != BASE_WIDTHS:
+            self.projs = nn.ModuleList(nn.Linear(d, 128) for d in widths)
 
 
-def _pixel_init(k):
-    # Orthonormal coefficient rows projected onto two centred output spaces.
-    # Equal row energy per spatial degree of freedom, with no forward constraint.
-    def group(rows, basis):
-        n = basis.size(1)
-        a = torch.empty(rows - 1, n * 128, dtype=torch.float64)
-        nn.init.orthogonal_(a)
-        coeff = (_complement(rows) @ a).reshape(rows, n, 128)
-        return (basis @ coeff) * (rows * n / (rows - 1)) ** 0.5
+class _Conditioned(nn.Module):
+    def __init__(self, enc):
+        super().__init__()
+        self.layers, self.exits, self.shallow_mod = (
+            enc.layers,
+            enc.exits,
+            enc.shallow_mod,
+        )
 
-    pixels = torch.cat(
-        [
-            group(k, torch.full((16, 1), 0.25, dtype=torch.float64)),
-            group(128 - k, _complement(16)),
-        ]
-    )
-    return (pixels * (128**0.5 / pixels.norm())).float()
+    def forward(self, h, c):
+        return tuple(Encoder.backbone_forward(self, h, c))
+
+
+class GraphAccel(LegacyGraph):
+    def student_backbone(self, h, cond=None):
+        if cond is None:
+            return super().student_backbone(h)
+        key = (
+            len(h),
+            self.net.encoder.training,
+            next(self.net.encoder.layers.parameters()).requires_grad,
+        )
+        if self._stu_phase != key:
+            self._stu_graphs.clear()
+            self._stu_phase = key
+        if key not in self._stu_graphs:
+            with self._capture_rng():
+                samples = tuple(
+                    torch.zeros_like(t, requires_grad=t.requires_grad)
+                    for t in (h, cond)
+                )
+                self._stu_graphs[key] = torch.cuda.make_graphed_callables(
+                    _Conditioned(self.net.encoder), samples
+                )
+        return list(self._stu_graphs[key](h, cond))
+
+    @torch.no_grad()
+    def teacher_backbone(self, h, cond=None):
+        if cond is None:
+            return super().teacher_backbone(h)
+        key = len(h)
+        if key not in self._tch_graphs:
+            x, c = torch.zeros_like(h), torch.zeros_like(cond)
+            stream = torch.cuda.Stream()
+            stream.wait_stream(torch.cuda.current_stream())
+            with torch.cuda.stream(stream):
+                for _ in range(3):
+                    self.net.teacher.backbone_forward(x, c)
+            torch.cuda.current_stream().wait_stream(stream)
+            g = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(g):
+                y = self.net.teacher.backbone_forward(x, c)
+            self._tch_graphs[key] = (g, x, c, y)
+        g, x, c, y = self._tch_graphs[key]
+        x.copy_(h)
+        c.copy_(cond)
+        g.replay()
+        return [t.clone() for t in y]
 
 
 class Entry(nn.Module):
     """Joint descriptor -> full signed 4x4 kernels, shared over spatial locations."""
 
-    def __init__(self, mode):
+    def __init__(self, mode, dim=128):
         super().__init__()
         self.operator = Operator(mode)
-        self.generate = nn.Linear(128, 128 * 33, bias=False)
+        self.generate = nn.Linear(128, dim * 33, bias=False)
         with torch.no_grad():
-            groups = [_pixel_init(K_DC)] + [
-                nn.init.orthogonal_(torch.empty(128 * n, 128), gain=g).reshape(
-                    128, n, 128
+            groups = [
+                nn.init.orthogonal_(torch.empty(dim * n, 128), gain=g).reshape(
+                    dim, n, 128
                 )
-                for n, g in ((16, 0.25), (1, 0.0625))
+                for n, g in ((16, 1.0), (16, 0.25), (1, 0.0625))
             ]
             self.generate.weight.copy_(torch.cat(groups, 1).flatten(0, 1))
-        self.proj = nn.Linear(128, 128, bias=False)
+        self.proj = nn.Linear(dim, dim, bias=False)
         nn.init.eye_(self.proj.weight)
-        self.norm = nn.LayerNorm(128)
+        self.norm = nn.LayerNorm(dim)
 
     def kernels(self, d):
-        w = self.generate(d).unflatten(-1, (128, 33))
+        w = self.generate(d).unflatten(-1, (self.proj.out_features, 33))
         # Centre across OUTPUT filters, never across pixels or input bands.
         # Flat targets and single-band images must retain their DC information.
         return w - w.mean(-2, keepdim=True)
@@ -118,14 +160,42 @@ class Entry(nn.Module):
 class Encoder(nn.Module):
     widths = (128, 256, 512, 1024)
 
-    def __init__(self, pretrained=True, input_mode="phys", backbone="swin_base"):
+    def __init__(
+        self, pretrained=True, input_mode="phys", backbone="swin_base", arch="base"
+    ):
         super().__init__()
         assert backbone == "swin_base" and input_mode in ("phys", "id")
         self.input_mode = input_mode
         self.backbone = backbone
-        self.entry = Entry(input_mode)
-        self.mask = nn.Parameter(torch.randn(128) * 0.02)
-        if backbone == "swin_base":
+        if arch not in ARCHES or (arch == "shallow_phys" and input_mode != "phys"):
+            raise ValueError(arch)
+        self.arch = arch
+        wide = arch == "scratch_wide"
+        self.widths = (256, 512, 1024, 1024) if wide else BASE_WIDTHS
+        self.entry = Entry(input_mode, self.widths[0])
+        self.mask = nn.Parameter(torch.randn(self.widths[0]) * 0.02)
+        if wide:
+            from timm.models.swin_transformer import SwinTransformerStage
+
+            self.layers = nn.Sequential(
+                *(
+                    SwinTransformerStage(
+                        dim=self.widths[max(0, i - 1)],
+                        out_dim=d,
+                        input_resolution=(side, side),
+                        depth=depth,
+                        downsample=i > 0,
+                        num_heads=d // 32,
+                        window_size=7,
+                        dynamic_mask=True,
+                        mlp_ratio=4.0,
+                    )
+                    for i, (d, side, depth) in enumerate(
+                        zip(self.widths, (56, 56, 28, 14), (2, 2, 4, 2))
+                    )
+                )
+            )
+        else:
             m = timm.create_model(
                 "swin_base_patch4_window7_224.ms_in22k",
                 pretrained=False,
@@ -148,11 +218,22 @@ class Encoder(nn.Module):
                     strict=True,
                 )
             self.layers = m.layers
-            self.exits = nn.ModuleList(nn.LayerNorm(d) for d in self.widths)
+        self.shallow_mod = nn.ModuleList()
+        if arch == "shallow_phys":
+            with torch.random.fork_rng(devices=[]):
+                for d in self.widths[:2]:
+                    for _ in range(2):
+                        mod = nn.Linear(128, 4 * d)
+                        nn.init.zeros_(mod.weight)
+                        nn.init.zeros_(mod.bias)
+                        self.shallow_mod.append(nn.Sequential(nn.SiLU(), mod))
+        self.exits = nn.ModuleList(nn.LayerNorm(d) for d in self.widths)
 
     def tokens(self, b, full=False, reference=False):
         x, ok, d = self.entry(b, full, reference)
-        return torch.where(ok[..., None], x, self.mask).reshape(-1, 56, 56, 128), d
+        return torch.where(ok[..., None], x, self.mask).reshape(
+            -1, 56, 56, self.widths[0]
+        ), d
 
     @torch.no_grad()
     def encode_views(self, views, metadata=None):
@@ -167,26 +248,43 @@ class Encoder(nn.Module):
         b = scene(views, [v.q for v in views], metadata, REFERENCES, self.mask.device)
         return self(b, full=True)[0]
 
-    def backbone_forward(self, h):
+    def condition(self, b, d, full=False):
+        if not self.shallow_mod:
+            return None
+        active = (b.qa if full else b.vis).any((1, 3))
+        return (d * active[..., None]).sum(1) / active.sum(1, keepdim=True).clamp_min(1)
+
+    def backbone_forward(self, h, cond=None):
         levels = []
-        if self.backbone == "swin_base":
-            for layer, norm in zip(self.layers, self.exits):
-                with torch.autocast("cuda", dtype=torch.bfloat16, enabled=h.is_cuda):
+        for i, (layer, norm) in enumerate(zip(self.layers, self.exits)):
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=h.is_cuda):
+                if self.shallow_mod and i < 2:
+                    h = layer.downsample(h)
+                    for j, block in enumerate(layer.blocks):
+                        g, b, g2, b2 = (
+                            self.shallow_mod[2 * i + j](cond).float().chunk(4, -1)
+                        )
+                        a = block.norm1(h) * (1 + g[:, None, None]) + b[:, None, None]
+                        h = h + block.drop_path1(block._attn(a))
+                        x = h.flatten(1, 2)
+                        a = block.norm2(x) * (1 + g2[:, None]) + b2[:, None]
+                        h = (x + block.drop_path2(block.mlp(a))).reshape_as(h)
+                else:
                     h = layer(h)
-                h = h.float()
-                levels.append(norm(h.flatten(1, 2)))
+            h = h.float()
+            levels.append(norm(h.flatten(1, 2)))
         return levels
 
     def forward(self, b, full=False, reference=False):
         h, d = self.tokens(b, full, reference)
-        return self.backbone_forward(h), d
+        return self.backbone_forward(h, self.condition(b, d, full)), d
 
 
 class Response(nn.Module):
-    def __init__(self, mode):
+    def __init__(self, mode, widths=BASE_WIDTHS):
         super().__init__()
         self.mode = mode
-        self.map = nn.ModuleList(nn.Linear(d, 64) for d in (256, 512, 1024))
+        self.map = nn.ModuleList(nn.Linear(d, 64) for d in widths[1:])
         self.pair = nn.Sequential(nn.Linear(PAIR, 192), nn.GELU(), nn.Linear(192, 256))
         self.target = nn.Linear(128, 256)
         self.local = nn.Sequential(nn.Linear(320, 128), nn.GELU(), nn.Linear(128, 1))
@@ -268,19 +366,20 @@ def value_loss(t, y, bs, details=False):
 
 
 class Model(nn.Module):
-    def __init__(self, pretrained=True, input_mode="phys"):
+    def __init__(self, pretrained=True, input_mode="phys", arch="base"):
         super().__init__()
-        self.encoder = Encoder(pretrained, input_mode)
+        self.encoder = Encoder(pretrained, input_mode, arch=arch)
+        widths = self.encoder.widths
         self.teacher = deepcopy(self.encoder).requires_grad_(False).eval()
-        self.readout = PhysicalReadout()
-        self.response = Response(input_mode)
+        self.readout = PhysicalReadout(widths)
+        self.response = Response(input_mode, widths)
         object.__setattr__(self.response, "operator", self.encoder.entry.operator)
         self.recon = nn.ModuleList(nn.Linear(128, 16 * 257) for _ in range(2))
         self.self_head = nn.ModuleList(
             nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d), nn.GELU(), nn.Linear(d, d))
-            for d in (512, 1024)
+            for d in widths[2:]
         )
-        self.cross_latent = nn.ModuleList(CrossLatentHead(d) for d in (512, 1024))
+        self.cross_latent = nn.ModuleList(CrossLatentHead(d) for d in widths[2:])
 
     def train(self, mode=True):
         super().train(mode)
@@ -305,15 +404,21 @@ class Model(nn.Module):
         temp = SimpleNamespace(idx=torch.stack([lat.src[row], col], 1), raw=raw)
         q = self.response.queries(temp, b, desc, self.encoder.entry.operator(raw))
         n = len(lat.src)
-        tok, _ = self.teacher.tokens(lat.dst_scene, True)
+        tok, td = self.teacher.tokens(lat.dst_scene, True)
+        context = self.teacher.condition(lat.dst_scene, td, True)
         # Identical BF16 GEMM shapes for eager and graph, including the final partial chunk.
         pieces = []
-        for chunk in tok.split(bs):
+        for j, chunk in enumerate(tok.split(bs)):
+            c = (
+                None
+                if context is None
+                else F.pad(context[j * bs : (j + 1) * bs], (0, 0, 0, bs - len(chunk)))
+            )
             padded = F.pad(chunk, (0, 0, 0, 0, 0, 0, 0, bs - len(chunk)))
             output = (
-                accel.teacher_backbone(padded)
+                accel.teacher_backbone(padded, c)
                 if accel
-                else self.teacher.backbone_forward(padded)
+                else self.teacher.backbone_forward(padded, c)
             )
             pieces.append([x[: len(chunk)] for x in output])
         teacher = [torch.cat(parts) for parts in zip(*pieces)]
@@ -343,7 +448,7 @@ class Model(nn.Module):
     def forward(self, b, sf=1.0, cf=1.0, accel: GraphAccel | None = None):
         if accel is not None:
             h_tok, desc = self.encoder.tokens(b)
-            levels = accel.student_backbone(h_tok)
+            levels = accel.student_backbone(h_tok, self.encoder.condition(b, desc))
             features = accel.readout(levels)
         else:
             levels, desc = self.encoder(b)
@@ -385,8 +490,10 @@ class Model(nn.Module):
         if sf:
             with torch.no_grad():
                 if accel is not None:
-                    th_tok, _ = self.teacher.tokens(b, True)
-                    teacher = accel.teacher_backbone(th_tok)
+                    th_tok, td = self.teacher.tokens(b, True)
+                    teacher = accel.teacher_backbone(
+                        th_tok, self.teacher.condition(b, td, True)
+                    )
                 else:
                     teacher = self.teacher(b, True)[0]
             support = hidden.any(2).float().mean(-1).view(-1, 1, 56, 56)
