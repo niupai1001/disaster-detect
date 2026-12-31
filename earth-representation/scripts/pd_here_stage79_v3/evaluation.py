@@ -5,13 +5,11 @@ from dataclasses import replace
 
 import numpy as np
 import torch
-from pd_here_stage68.data import View
 from pd_here_stage72.batch import _is_exact_rgb, _wavelength_um
-from pd_here_vnext.data import pack
 from torch.nn import functional as F
 
 from .batch import bundle, frozen, physical
-from .data import DEST, OUT, REFERENCES, matched, params, sha
+from .data import DEST, OUT, REFERENCES, matched, sha
 from .geometry import days, protected, stratum, evaluate, lineage
 from .physics import register, OMEGA, KXY, OT
 
@@ -30,7 +28,7 @@ def contract(arch="base"):
         entry_scale="d/8+col_scale",
         scratch_init="swin_trunc_ls0.1",
         arch=arch,
-        version=9,
+        version=10,
         scale="pi/8",
         gain=[1, 0.25, 0.25],
         units=REFERENCES,
@@ -46,7 +44,7 @@ def export_encoder(enc, path, stats, step=0):
     torch.save(
         {
             "format": "pd_here_stage79_joint",
-            "version": 9,
+            "version": 10,
             "arch": enc.arch,
             "contract": contract(enc.arch),
             "input_mode": getattr(enc, "input_mode", "dual"),
@@ -66,7 +64,7 @@ def load_encoder(path, device="cuda", *, for_inference=False):
     ck = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     if (
         ck.get("format") != "pd_here_stage79_joint"
-        or ck.get("version") != 9
+        or ck.get("version") != 10
         or ck.get("contract") != contract(ck.get("arch"))
         or ck.get("stats") != REFERENCES
     ):
@@ -98,73 +96,90 @@ class ScoreAdapter:
         self.ev = ev_module
         self._is_legacy_encode = False
         self.supports_multimodal = True
-        self.spec = ev_module.ea.bench.sen12_specs()
-        self.layout_cache = {}
         self.reg = []
 
     @torch.no_grad()
-    def encode(self, x_nchw, bands, dx, dy, qa_nchw=None, *, grid=None):
-        from types import SimpleNamespace
+    def encode(
+        self,
+        x_nchw,
+        bands,
+        dx,
+        dy,
+        qa_nchw=None,
+        *,
+        grid=None,
+        layouts=None,
+        metadata=None,
+        capture=None,
+    ):
+        from .descriptors import bind, S2, S30, NAIP
+        from .batch import scene
 
-        identity_meta = {}
-        if getattr(bands, "task", getattr(self, "task", None)) in (
-            "sen1floods11_s2",
-            "mados",
-        ):
-            identity_meta = dict(
-                payload="S2_MSI",
-                band_indices=[self.ev.ea.bench.BANDS.index(b) for b in bands],
-            )
-        if getattr(bands, "task", getattr(self, "task", None)) == "sen1floods11_s1":
-            identity_meta = dict(payload="S1_SAR")
-        bands = self.ref._wrap_optical(
-            tuple(
-                self.spec[self.ev.ea.bench.BANDS.index(b)] if isinstance(b, str) else b
-                for b in bands
-            )
-        )
-        if getattr(self, "audit", False):
-            ids = [register(identity_meta, j, b) for j, b in enumerate(bands)]
-            self.reg.append((ids, len(x_nchw)))
-        assert not _is_exact_rgb([_wavelength_um(b) for b in bands])
-        x = x_nchw.cuda().float()
+        if layouts is None:
+            # Legacy named layouts only identify an instrument family.
+            if all(isinstance(b, str) for b in bands):
+                keys = tuple(bands)
+                if keys == NAIP:
+                    p, u = "NAIP", "dn"
+                elif keys == ("VV", "VH"):
+                    p, u = "S1_SAR", "gamma0"
+                elif set(keys) <= set(S2):
+                    p, u = "S2_MSI_FAMILY", "reflectance"
+                else:
+                    raise ValueError(keys)
+                layouts = [
+                    (p, keys, u, u, 30 if keys == S30 and dx == 30 else None)
+                ] * len(x_nchw)
+            else:
+                if len(bands) == 4 and all(
+                    getattr(t, "quantity", None) == "dn" for t in bands
+                ):
+                    layouts = [("NAIP", NAIP, "dn", "dn", None)] * len(x_nchw)
+                elif tuple(getattr(t, "rx_pol", None) for t in bands) == ("V", "H"):
+                    layouts = [
+                        ("S1_SAR", ("VV", "VH"), "gamma0", "linear", None)
+                    ] * len(x_nchw)
+                else:
+                    raise ValueError("Explicit channel layout required")
+        x = x_nchw.float()
         q = torch.isfinite(x)
         if qa_nchw is not None:
-            q &= qa_nchw.cuda().bool()
-        assert len(bands) == x.size(1)
-        pad = (0, 224 - x.size(-1), 0, 224 - x.size(-2))
-        assert min(pad) >= 0
-        x = F.pad(x.masked_fill(~q, 0), pad)
-        q = F.pad(q, pad)
-        stats = self.meta["stats"]
-        grid = grid or (float(dx), float(dy))
-        views = [
-            View(
-                x[i],
-                q[i],
-                bands,
-                grid,
-                max(float(dx), float(dy)),
-                None,
-            )
-            for i in range(len(x))
-        ]
-        scale = [params(v, v.q, stats) for v in views]
-        key = (tuple(bands), float(dx), float(dy), grid, repr(identity_meta))
-        if key not in self.layout_cache:
-            self.layout_cache[key] = physical(
-                views[:1],
-                [identity_meta],
-                x.device,
-                identity=self.enc.input_mode == "id",
-            )
-        raw = tuple(t.expand(len(x), *t.shape[1:]) for t in self.layout_cache[key])
-        b = SimpleNamespace(
-            x=pack(x),
-            qa=pack(q),
-            scale=torch.tensor(scale, dtype=torch.float32, device=x.device),
-            raw=raw,
+            q = q & qa_nchw.bool()
+        assert len(layouts) == len(x) and max(x.shape[-2:]) <= 224
+        views = []
+        metas = []
+        for j, (platform, keys, unit, cal, native) in enumerate(layouts):
+            if metadata is not None:
+                meta = metadata[j]
+            elif platform.startswith("S2"):
+                meta = dict(
+                    payload="S2_MSI",
+                    band_indices=[S2.index(k) for k in keys],
+                    window_days=0,
+                )
+            else:
+                meta = dict(payload=platform, window_days=0)
+            view = bind(
+                x[j], q[j], platform, keys, unit, grid or (dx, dy), meta, cal, native
+            ).view()
+            if _is_exact_rgb([_wavelength_um(b) for b in view.bands]):
+                raise ValueError("sealed RGB")
+            views.append(view)
+            metas.append(meta)
+            if getattr(self, "audit", False):
+                self.reg.append(
+                    ([register(meta, i, b) for i, b in enumerate(view.bands)], 1)
+                )
+        b = scene(
+            views,
+            [v.q for v in views],
+            metas,
+            self.meta["stats"],
+            next(self.enc.parameters()).device,
+            identity=self.enc.input_mode == "id",
         )
+        if capture is not None:
+            capture.append(b)
         return self.enc(b, full=True)[0]
 
 
@@ -648,14 +663,23 @@ def temporal_delta(d, net, stats, limit=None):
     }
 
 
-def extract_scorecard(encode, images, bands, dx, dy, batch_size=32, qa=None):
+def extract_scorecard(
+    encode, images, bands, dx, dy, batch_size=32, qa=None, layouts=None
+):
     # The official extractor resizes the full field of view to 224 pixels.
     # Pass BOTH the original pitch and the resulting sampling interval.
     from eo_scorecard.readout import extract_pyramid_native
 
     grid = (float(dx) * images.shape[-1] / 224, float(dy) * images.shape[-2] / 224)
 
+    offset = 0
+
     def encode_grid(x, layout, sx, sy, mask):
+        nonlocal offset
+        if layouts is not None:
+            group = layouts[offset : offset + len(x)]
+            offset += len(x)
+            return encode(x, layout, sx, sy, mask, grid=grid, layouts=group)
         return encode(x, layout, sx, sy, mask, grid=grid)
 
     return extract_pyramid_native(
@@ -666,35 +690,16 @@ def extract_scorecard(encode, images, bands, dx, dy, batch_size=32, qa=None):
 def validation_only(ck, probe):
     # Same frozen dataset readers and multi-scale readout as the full Scorecard.
     # Do not extract test features or compute test metrics while selecting an entry.
-    import sys
-    from unittest.mock import patch
-
     import eval_eo_scorecard as card
-
     from .data import save
     from .runtime import PROBE_SEEDS, REFERENCE_VAL
 
-    from types import SimpleNamespace as NS
-    from pd_here_stage68.data import Band
-    import evaluate_retrieval_300 as legacy
-
-    saved = list(sys.path)
-    try:
-        legacy._add_paths()
-        import encoder_adapter as ea
-    finally:
-        sys.path[:] = saved
-    ref = NS(
-        _wrap_optical=lambda xs: tuple(
-            b if isinstance(b, Band) else Band(b, "reflectance") for b in xs
-        )
-    )
-    adapter = ScoreAdapter(ck, "stage79_v3", ref, NS(ea=ea))
+    adapter = ScoreAdapter(ck, "stage79_v3", None, None)
     adapter.audit = True
     if adapter.meta["step"] < 0 or any(
         p.requires_grad for p in adapter.enc.parameters()
     ):
-        raise ValueError("Expected frozen v9 encoder")
+        raise ValueError("Expected frozen v10 encoder")
     report = {
         "name": ck.parent.name,
         "adapter": "stage79_v3",
@@ -727,6 +732,7 @@ def validation_only(ck, probe):
                 ds["dx"],
                 ds["dy"],
                 qa=part.pop("qa", None),
+                layouts=part["layouts"],
             )
             for part in (tr, va)
         ]
@@ -748,7 +754,9 @@ def validation_only(ck, probe):
         from collections import Counter
 
         ids = adapter.reg[0][0]
-        assert all(i == ids for i, n in adapter.reg)
+        if not all(i == ids for i, n in adapter.reg):
+            # Multiple product families (e.g. mixed L30/S30) have distinct registrations.
+            ids = list(dict.fromkeys(t for group, _ in adapter.reg for t in group))
         count = sum(n for i, n in adapter.reg)
         counts = Counter(k for _, k in ids)
         closed = counts["unique"] == len(ids)
@@ -774,6 +782,10 @@ def validation_only(ck, probe):
         report["tasks"][task] = {
             "status": "OK",
             "registration": reg,
+            "platforms": {
+                name: dict(Counter(item[0] for item in part["layouts"]))
+                for name, part in splits.items()
+            },
             "closed_scores": result["val_scores"] if closed else None,
             **result,
         }

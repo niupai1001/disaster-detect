@@ -12,8 +12,21 @@ def lock():
     paths = [
         *[
             Path(__file__).with_name(k + ".py")
-            for k in ("census", "physics", "geometry", "data", "batch", "statistics79")
+            for k in (
+                "census",
+                "physics",
+                "geometry",
+                "data",
+                "batch",
+                "statistics79",
+                "descriptors",
+            )
         ],
+        *[
+            ROOT / "data/physics/srf" / (n + "_srf.csv")
+            for n in ("s2a", "s2b", "s2c", "landsat8_oli", "landsat9_oli2")
+        ],
+        ROOT / "data/physics/multisat_v1/catalog.json",
         DEST / "availability.json",
         OUT / "manifest.json",
         *sorted(Path(__file__).parent.with_name("pd_here_stage79_v2").glob("*.py")),
@@ -37,12 +50,15 @@ def census():
     vocab = set()
     qty = {}
     curves = {}
+    platforms = defaultdict(Counter)
     counts = Counter()
     coverage = defaultdict(Counter)
     for s in m["train"]:
         for i in m["by"][s]:
             if i not in bad:
                 v = d.get(i)
+                platforms[v.platform]["views"] += 1
+                platforms[v.platform]["order/" + ",".join(v.band_names)] += 1
                 cov = coverage[d.obs[i]["payload"]]
                 cov["views"] += 1
                 cov["timestamp"] += int(bool(v.date))
@@ -59,8 +75,15 @@ def census():
                         and p.srf.status == "observed"
                         and band.quantity not in ("lst", "gamma0", "sigma0")
                     ):
+                        platforms[v.platform]["measured"] += 1
                         if p not in curves:
                             curves[p] = audit_curve(p)
+                        gap = curves[p]["center_error_nm"]
+                        platforms[v.platform]["max_center_error_nm"] = max(
+                            gap, platforms[v.platform]["max_center_error_nm"]
+                        )
+                        if gap > 5:
+                            raise ValueError((i, j, gap))
                     cov["bands"] += 1
                     cov["measured_srf"] += int(
                         bool(p.srf.samples)
@@ -181,7 +204,7 @@ def census():
     save(
         DEST / "index.json",
         dict(
-            version=9,
+            version=10,
             eligible=m["eligible"],
             changes=changes,
             clock={i: o["_clock"] for i, o in d.obs.items()},
@@ -190,7 +213,13 @@ def census():
     save(
         DEST / "census.json",
         {
-            "version": 9,
+            "version": 10,
+            "platforms": platforms,
+            "center_mismatches": 0,
+            "missing_wavelength": {
+                "SPACENET_VHR": "train npz data+bbox only, MS order undocumented",
+                "TREESATAI_AERIAL": "no descriptions, fourth color interpretation alpha; NIR unverified",
+            },
             "curves": list(curves.values()),
             "quantities": [qty[k] for k in sorted(vocab)],
             "index": sha(DEST / "index.json"),
@@ -232,6 +261,9 @@ def audit_curve(p):
         ref = (r / r.sum()) @ np.exp(1j * np.outer(np.log(grid), OMEGA))
         enriched = float(abs(z - ref).max())
     return dict(
+        center_error_nm=float(
+            abs(x @ wt - p.center.summary[0] * UNITS[p.center.unit]) * 1000
+        ),
         refined_linear_gap=enriched,
         provenance=p.srf.source,
         rule="discrete masses; uniform grid 4x linear sensitivity only",

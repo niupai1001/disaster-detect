@@ -306,6 +306,90 @@ def cold(d, net, stats, bad):
     }
 
 
+def csv_integrity():
+    from build_sensor_physics import audit
+    from .descriptors import resolve
+    from .physics import spectrum
+
+    errors = audit()
+    assert len(errors) == 57 and max(errors.values()) < 1
+    diff = {}
+    for p in ("S2A", "S2B", "S2C", "S2_MSI_FAMILY"):
+        a, b = [
+            spectrum(resolve(p, n, "reflectance")[0].physics)[0] for n in ("B04", "B08")
+        ]
+        diff[p] = float(abs(a - b).max())
+    assert min(diff.values()) > 0.5
+    return dict(center_error_nm=errors, b4_b8_fourier=diff)
+
+
+@torch.no_grad()
+def dual_paths(d, net, stats, bad):
+    from .evaluation import ScoreAdapter
+    from .descriptors import platform
+
+    adapter = ScoreAdapter.__new__(ScoreAdapter)
+    adapter.enc = net.teacher
+    adapter.meta = {"stats": stats}
+    output = {}
+    need = {"S2A", "S2B", "L8_OLI", "S1_SAR", "NAIP"}
+    for site in d.m["train"]:
+        for i in d.m["by"][site]:
+            meta = d.obs[i]
+            p = platform(meta)
+            if p not in need or i in bad:
+                continue
+            v = d.get(i)
+            if v.n != 224:
+                continue
+            a = scene([v], [v.q], [meta], stats, "cuda", identity=d.use_ids)
+            captured = []
+            layout = (p, v.band_names, v.unit, v.calibration, None)
+            actual = adapter.encode(
+                v.x[None],
+                v.band_names,
+                v.pitch,
+                v.pitch,
+                v.q[None],
+                grid=v.pitch,
+                layouts=[layout],
+                metadata=[meta],
+                capture=captured,
+            )
+            b = captured[0]
+
+            def diff(x, y):
+                return float((x.double() - y.double()).abs().max())
+
+            ent = net.teacher.entry
+            w, u = [ent.kernels(ent.operator(t.raw)) for t in (a, b)]
+            z = dict(
+                obs=i,
+                pixels=diff(a.x, b.x),
+                qa=diff(a.qa, b.qa),
+                scale=diff(a.scale, b.scale),
+                raw=max(diff(x, y) for x, y in zip(a.raw, b.raw)),
+                kernel=diff(w, u),
+                kernel_cos=float(
+                    torch.nn.functional.cosine_similarity(
+                        w.double().flatten(), u.double().flatten(), dim=0
+                    )
+                ),
+                levels=[diff(x, y) for x, y in zip(actual, net.teacher(a, True)[0])],
+            )
+            assert (
+                max(z[k] for k in ("pixels", "qa", "raw", "scale")) == 0
+                and max(z["kernel"], *z["levels"]) < 1e-6
+                and round(z["kernel_cos"], 6) == 1
+            ), z
+            output[p] = z
+            need.remove(p)
+        if not need:
+            break
+    assert not need, need
+    return output
+
+
 def check(mode="phys", seed=73, arch="base"):
     if not __debug__:
         raise RuntimeError("Gate requires all assertions")
@@ -313,7 +397,7 @@ def check(mode="phys", seed=73, arch="base"):
     folder.mkdir(exist_ok=True, parents=True)
     path = folder / "preflight.json"
     report = {
-        "version": 9,
+        "version": 10,
         "arch": arch,
         "updates": 0,
         "seed": seed,
@@ -323,7 +407,7 @@ def check(mode="phys", seed=73, arch="base"):
     save(path, report)
     torch.use_deterministic_algorithms(True)
     c = read(DEST / "census.json")
-    assert c["version"] == 9 and c["index"] == sha(DEST / "index.json")
+    assert c["version"] == 10 and c["index"] == sha(DEST / "index.json")
     assert c["lock"] == lock() and c["geometry"] == sha(
         Path(__file__).with_name("geometry.py")
     )
@@ -370,6 +454,8 @@ def check(mode="phys", seed=73, arch="base"):
             print(report[key + "_error"], flush=True)
         save(path, report)
 
+    record("csv_integrity", csv_integrity)
+    record("dual_paths", lambda: dual_paths(d, net, stats, bad))
     health = report["health"] = {}
     amp = report["sensitivity"] = {}
     for name in ("S2_MSI", "S1_SAR", "L8_TIRS"):

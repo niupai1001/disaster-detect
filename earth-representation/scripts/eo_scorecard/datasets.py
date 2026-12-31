@@ -74,6 +74,7 @@ def load_sen12_landslides() -> dict:
 
 def load_pangaea_official(ds_name: str, ev_pt, *, splits=None) -> dict:
     if splits is not None:
+        # Joint v10 resolves per-image platform and named channels in the split reader.
         from pd_here_stage79_v3.partitions import dataset
 
         return dataset(ds_name, splits)
@@ -127,6 +128,7 @@ def load_pangaea_official(ds_name: str, ev_pt, *, splits=None) -> dict:
 
 def load_sen1floods11_s1(*, splits=None) -> dict:
     if splits is not None:
+        # Joint v10 resolves per-image platform and named channels in the split reader.
         from pd_here_stage79_v3.partitions import dataset
 
         return dataset("sen1floods11_s1", splits)
@@ -191,6 +193,7 @@ def load_sen1floods11_s1(*, splits=None) -> dict:
 
 def load_chesapeake_naip(*, splits=None) -> dict:
     if splits is not None:
+        # Joint v10 resolves per-image platform and named channels in the split reader.
         from pd_here_stage79_v3.partitions import dataset
 
         return dataset("chesapeake_naip", splits)

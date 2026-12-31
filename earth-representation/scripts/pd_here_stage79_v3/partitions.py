@@ -4,6 +4,7 @@ from pathlib import Path
 import csv, json, hashlib
 import torch
 import numpy as np
+from .descriptors import bind, S2, S30, MADOS, NAIP, hls
 from .data import DEST, ROOT, save
 
 RAW = ROOT / "data/raw"
@@ -32,6 +33,17 @@ def cache(task, split):
         with rasterio.open(track(p)) as ds:
             return ds.read(band, out_shape=(240, 240)) if band else ds.read()
 
+    layouts = []
+
+    def bound(x, p, names, unit, pitch, calibration, select=None, native=None):
+        t = torch.as_tensor(x)
+        rec = bind(t, torch.isfinite(t), p, names, unit, pitch, {}, calibration, native)
+        if select:
+            rec = rec.select(select)
+        view = rec.view()
+        layouts.append((p, view.band_names, unit, calibration, native))
+        return view.x.numpy()
+
     def rows():
         if task == "chesapeake_naip":
             base = RAW / "chesapeake_naip/chesapeake_geobench_v02_reconversion"
@@ -45,8 +57,13 @@ def cache(task, split):
                     meta = json.loads(a.attrs["sidecar"])
                     assert meta["split"] == ("valid" if split == "val" else split)
                     yield (
-                        np.stack(
-                            [a[k][:] for k in ("Red", "Green", "Blue", "NearInfrared")]
+                        bound(
+                            np.stack([a[k][:] for k in NAIP]),
+                            "NAIP",
+                            NAIP,
+                            "dn",
+                            1,
+                            "dn",
                         ),
                         a["label"][:],
                         meta["source_file"],
@@ -59,17 +76,33 @@ def cache(task, split):
             folder = base / "data/flood_events/HandLabeled"
             for f, l in csv.reader(manifest.read_text().splitlines()):
                 sensor = "S1Hand" if task.endswith("_s1") else "S2Hand"
-                x = read(folder / sensor / f.replace("S1Hand", sensor)).astype("f")
-                q = np.isfinite(x)
+                with rasterio.open(
+                    track(folder / sensor / f.replace("S1Hand", sensor))
+                ) as ds:
+                    raw = ds.read().astype("f")
+                    desc = ds.descriptions
                 if sensor == "S1Hand":
-                    x = np.where(q, 10 ** (x.clip(-60, 30) / 10), 0)
-                else:
-                    x = (
-                        np.nan_to_num(x[[1, 2, 3, 4, 5, 6, 7, 8, 11, 12]])
-                        .astype("e")
-                        .astype("f")
-                        / 10000
+                    if desc != ("VV", "VH"):
+                        raise ValueError(desc)
+                    q = np.isfinite(raw)
+                    x = bound(
+                        np.where(q, 10 ** (raw.clip(-60, 30) / 10), 0),
+                        "S1_SAR",
+                        desc,
+                        "gamma0",
+                        10,
+                        "linear",
                     )
+                else:
+                    keys = tuple(
+                        "B%02d" % int(n[1:]) if n != "B8A" else n for n in desc
+                    )
+                    if set(keys) != set((*S2, "B01", "B09", "B10")):
+                        raise ValueError(desc)
+                    x = bound(
+                        raw, "S2_MSI_FAMILY", keys, "reflectance", 10, "reflectance", S2
+                    )
+                    x = np.nan_to_num(x).astype("e").astype("f") / 10000
                     q = None
                 yield x, read(folder / "LabelHand" / l)[0], f.split("_")[0], q
         elif task == "hls":
@@ -78,11 +111,20 @@ def cache(task, split):
                 / "training-runs/pd_here/public_tests_baseline7/hls_official/split.json"
             )
             for j, n in enumerate(json.loads(index.read_bytes())[split]):
+                platform, keys = hls(n)
                 p = RAW / "hls_burn_scars/training" / n
                 x = tifffile.imread(track(p)).astype("f")
                 x[x == 9999] = 0
                 yield (
-                    np.nan_to_num(x).transpose(2, 0, 1).astype("e"),
+                    bound(
+                        np.nan_to_num(x).transpose(2, 0, 1).astype("e"),
+                        platform,
+                        keys,
+                        "reflectance",
+                        30,
+                        "harmonized",
+                        native=30,
+                    ),
                     tifffile.imread(
                         track(p.with_name(n.replace("_merged.tif", ".mask.tif")))
                     ),
@@ -101,7 +143,18 @@ def cache(task, split):
                 )
                 if len(paths) != 11:
                     raise ValueError(n)
-                x = np.stack([read(p, 1) for p in paths[1:]])
+                waves = tuple(int(p.stem.split("_")[-2]) for p in paths)
+                if waves not in MADOS:
+                    raise ValueError(waves)
+                x = bound(
+                    np.stack([read(p, 1) for p in paths]),
+                    MADOS[waves],
+                    ("B01", *S2),
+                    "reflectance",
+                    10,
+                    "rhorc",
+                    S2,
+                )
                 yield (
                     np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0).astype("e"),
                     read(folder / f"10/{tile}_L2R_cl_{crop}.tif")[0].astype("i") - 1,
@@ -115,7 +168,7 @@ def cache(task, split):
     if records.exists():
         audit = json.loads(records.read_bytes())
         if (
-            audit["version"] == 9
+            audit["version"] == 10
             and audit["split"] == split
             and audit["task"] == task
             and audit["reader"]
@@ -172,6 +225,7 @@ def cache(task, split):
     if not units or len(units) != count:
         raise ValueError((task, split, len(units)))
     tmp = path.with_suffix(".tmp")
+    data["layouts"] = layouts
     torch.save(data, tmp)
     tmp.replace(path)
     with path.open("rb") as f:
@@ -179,10 +233,13 @@ def cache(task, split):
     save(
         records,
         dict(
-            version=9,
+            version=10,
             split=split,
             task=task,
             sources=sources,
+            platforms={
+                k: sum(a[0] == k for a in layouts) for k in set(a[0] for a in layouts)
+            },
             count=count,
             sha=digest,
             reader=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
@@ -192,28 +249,18 @@ def cache(task, split):
 
 
 def dataset(task, splits):
-    from pd_here_stage68.data import Band, sensor, radar
-    from eo_scorecard.datasets import S2_10_BANDS
-
-    bands = S2_10_BANDS
+    bands = S2
     dx = 10
     nc = 2
     ignore = -1
     if task == "hls":
-        bands = ("B02", "B03", "B04", "B8A", "B11", "B12")
-        dx = 30
+        bands, dx = S30, 30
     if task == "mados":
         nc = 15
     if task == "sen1floods11_s1":
-        bands = radar()
+        bands = ("VV", "VH")
     if task == "chesapeake_naip":
-        nc = 7
-        dx = 1
-        ignore = 0
-        bands = tuple(
-            Band(sensor(c, w, 1), "dn")
-            for c, w in ((0.665, 0.060), (0.560, 0.060), (0.490, 0.065), (0.842, 0.115))
-        )
+        nc, dx, ignore, bands = 7, 1, 0, NAIP
     return dict(
         status="READY",
         bands=bands,

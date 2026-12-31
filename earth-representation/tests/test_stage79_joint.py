@@ -343,7 +343,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 9 and meta["step"] == 0
+    assert meta["version"] == 10 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -424,7 +424,7 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
-        "version": 9,
+        "version": 10,
         "arch": "base",
         "passed": True,
         "seed": 73,
@@ -711,11 +711,15 @@ def test_v8_raw_partition_loader_sentinel(tmp_path, monkeypatch):
     )
     index.parent.mkdir(parents=True)
     index.write_text(
-        json.dumps({k: [k + "_merged.tif"] for k in ["train", "val", "test"]})
+        json.dumps({k: [k + "_HLS.S30._merged.tif"] for k in ["train", "val", "test"]})
     )
     for k in ["train", "val"]:
-        tifffile.imwrite(root / (k + "_merged.tif"), np.ones((8, 8, 6), dtype="f"))
-        tifffile.imwrite(root / (k + ".mask.tif"), np.ones((8, 8), dtype="uint8"))
+        tifffile.imwrite(
+            root / (k + "_HLS.S30._merged.tif"), np.ones((8, 8, 6), dtype="f")
+        )
+        tifffile.imwrite(
+            root / (k + "_HLS.S30..mask.tif"), np.ones((8, 8), dtype="uint8")
+        )
     orig = Path.open
 
     def guard(path, *a, **kw):
@@ -808,7 +812,7 @@ def test_exclusion_and_h1_rows(monkeypatch):
     assert {r["dt_days"] for r in report["records"]} == {0, 1}
 
 
-@pytest.mark.parametrize("legacy", [5, 6, 7, 8])
+@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9])
 def test_legacy_cannot_load(tmp_path, legacy):
     ck = tmp_path / "old.pt"
     torch.save(
@@ -1009,3 +1013,53 @@ def test_absolute_monitor():
     assert runtime.collapsed(
         [dict(w_ok, C2_cos=0.97)] * 3, dict(C2_rank=3.9, C3_rank=4.8), wide=True
     )
+
+
+def test_v10_curves():
+    import build_sensor_physics as build
+    from pd_here_stage79_v3.descriptors import resolve
+
+    errors = build.audit()
+    assert len(errors) == 57 and max(errors.values()) < 1
+    for p in ("S2A", "S2B", "S2C", "S2_MSI_FAMILY", "L8_OLI", "L9_OLI2"):
+        red = resolve(p, "B04", "reflectance")[0].physics
+        nir = resolve(p, "B08" if p.startswith("S2") else "B05", "reflectance")[
+            0
+        ].physics
+        z, m = ph.spectrum(red)
+        assert m[4] and max(abs(z - ph.spectrum(nir)[0])) > 0.5
+        for fake in (
+            replace(red.srf, status="estimated"),
+            replace(red.srf, source="derived_gaussian"),
+        ):
+            assert not ph.spectrum(replace(red, srf=fake))[1][4]
+
+
+def test_channel_records_and_platforms():
+    from pd_here_stage79_v3.descriptors import bind, S2, MADOS, hls, platform
+
+    x = torch.arange(11.0).reshape(11, 1, 1)
+    r = bind(x, x > 2, "S2A", ("B01", *S2), "reflectance", 10, {}, "rhorc")
+    v = r.select(S2).reorder(tuple(reversed(range(10)))).view()
+    assert v.band_names[0] == "B12" and v.platform == "S2A" and v.calibration == "rhorc"
+    assert torch.equal(v.x, x[1:].flip(0)) and torch.equal(v.q, v.x > 2)
+    assert v.bands[0].physics == r.channels[-1].physics and v.native_bands[0] == 20
+    assert MADOS[(443, 492, 560, 665, 704, 740, 783, 833, 865, 1614, 2202)] == "S2A"
+    assert MADOS[(442, 492, 559, 665, 704, 739, 780, 833, 864, 1610, 2186)] == "S2B"
+    assert hls("HLS.S30.a")[0] == "S2_MSI_FAMILY"
+    assert hls("HLS.L30.a")[0] == "OLI_FAMILY"
+    with pytest.raises(ValueError):
+        hls("HLS.X30.a")
+    assert platform(dict(payload="L8_OLI", parent_product="LC09_L2SP")) == "L9_OLI2"
+    assert platform(dict(payload="S2_MSI", obs_id="anc_s2:xx:S2C_MSIL2A")) == "S2C"
+
+
+def test_optical_cache_order():
+    from pd_here_stage79_v3.descriptors import optical_ids
+
+    for ids in (
+        ("2", "3", "4", "8", "5", "7", "8A", "11", "12"),
+        ("2", "3", "4", "5", "7", "8", "8A", "11", "12"),
+    ):
+        bands = [NS(physics=NS(center=NS(source="S2B_SR_AV_B" + n))) for n in ids]
+        assert optical_ids(bands) == tuple("B" + n.zfill(2) for n in ids)

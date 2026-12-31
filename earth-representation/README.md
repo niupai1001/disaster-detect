@@ -1,36 +1,21 @@
 # 跨卫星地表表征
 
-Joint v9 以 v8（`46f7a07`）为直接前版，输出改至 `outputs/pd_here_s60/stage79_joint_v9`，格式升级为版本 9，严格拒载旧版 v5–v8 产物。v9 在保持三组架构（`base`、`scratch_wide`、`shallow_phys`）第 0 步函数定义不变的前提下，修复了 v8 在前 1,250 步前缀坍塌的两处优化与初始化根因：入口生成器增加 `d/8` 归一化与列缩放缓冲 `col_scale` 统一 33 列初始权重 RMS、采用三段热身调度（先热身随机头 250 步，再启动入口与 `scratch_wide` 主干），并为 `scratch_wide` 补齐标准 Swin `trunc_normal_(0.02)` 零偏置初始化与可学 LayerScale（`0.1`）。三组第 0 步硬性门禁（11 项）已全部通过，详见 RESULTS.md。
+Joint v10 基于私有提交 `35a428f`。只改变物理描述、通道记录与两条数据路径的绑定。保留 v9 三种架构、目标与优化日程。新目录为 `outputs/pd_here_s60/stage79_joint_v10`，格式 10，拒绝 v5–v9 的导出、门禁和断点。见 [实测结果](docs/RESULTS.md)。
 
 ## Stage 79 联合物理观测描述与动态卷积入口
 
-本次源码基于 stage79-joint 的 `4dd1060a47dc13e727e9a4fe9befdc0275368959`。沿用三条脚本路径，输出改到 `outputs/pd_here_s60/stage79_joint_v9`。旧版 V3 及 v5–v8 的断点、统计表、评分和准入状态不参与本版运行。方法和假设见 [DESIGN](docs/DESIGN.md)，元数据、单位和匹配规则见 [DATA](docs/DATA.md)。
-
-### 应用与核对
-
-在仓库根目录对基线提交使用补丁。若已取得修改后的整套源码，无需再次打补丁。以下其余命令均在 `earth-representation` 下执行。补丁不会修改历史数据或实验记录。
-
-```bash
-git apply --check Stage79_Joint_v7.patch
-git apply Stage79_Joint_v7.patch
-cd earth-representation
-python -m pytest -q tests/test_stage79_joint.py
-python scripts/gate79_v3.py environment
-```
-
-私有工作树将 JOINT_LEGACY 指向原工程 scripts 目录，保留当前 scripts 优先级，设置 PYTHONDONTWRITEBYTECODE=1。只读接入原始数据、清单、辅助代码和权重，验证还需 h5py 与 tifffile。新目录中 partitions 存放独立 train/val 派生数据和来源哈希。v5 权重、前缀及准入记录不可复用。
-
-CPU 测试环境为 Python 3.12、PyTorch 2.8、torchvision 0.23、timm 1.0.32、NumPy、Shapely、pyproj、rasterio、einops、pytest。测试使用合成影像，覆盖完整 Swin-Base、反向传播、条件变化、权重导出和冻结评测。`environment` 只读检查服务器关键资源，缺项时返回 2。真实实验仍需要原项目的 3K 清单、传感器注册与本地评测脚本、原数据缓存、官方 Swin 权重和支持 BF16 的 CUDA 环境。详见 [DATA](docs/DATA.md)。CPU 测试不生成放行文件。
+在 earth-representation 目录下运行。通过 `python scripts/build_sensor_physics.py` 从本地 ESA 工作簿与 Landsat 官方压缩包再生曲线。工作树缺少压缩包时从本机只读路径查找。原始数据、冻结清单、跨传感器目录、Swin 权重与 CUDA 环境仍须单独提供。
 
 ### 从真实清单开始
 
 ```bash
 python scripts/gate79_v3.py census
 python scripts/gate79_v3.py check --desc-mode phys --seed 73
-python scripts/gate79_v3.py check --desc-mode id --seed 73
+python scripts/gate79_v3.py check --arch scratch_wide --desc-mode phys --seed 73
+python scripts/gate79_v3.py check --arch shallow_phys --desc-mode phys --seed 73
 ```
 
-`census` 先冻结不可用的观测，再统计实测响应覆盖率、各方向的匹配单元、同星反演对及影像和潜在特征的监督覆盖。`stats` 仅作为兼容命令检查可用性，无训练集统计拟合。每种描述及随机种子单独验收。预检使用真实权重及数据，拟合冻结线性探针，基础模型更新数为零。任何检查失败时先查看 `s79joint_ep00_<模式>_<种子>/preflight.json`。只有该模式全部硬检查通过后 `passed` 才为真。
+`census` 先冻结不可用的观测，再统计实测响应覆盖率、各方向的匹配单元、同星反演对及影像和潜在特征的监督覆盖。`stats` 仅作为兼容命令检查可用性，无训练集统计拟合。每种描述及随机种子单独验收。预检使用真实权重及数据，拟合冻结线性探针，基础模型更新数为零。任何检查失败时先查看 `s79joint_ep00_<架构>_<模式>_<种子>/preflight.json`。只有该模式全部硬检查通过后 `passed` 才为真。
 
 ### 训练与评测命令
 

@@ -20,7 +20,7 @@ from pd_here_stage79_v2.data import (  # noqa: F401
 )
 from torch.nn import functional as F
 
-DEST = OUT.parent / "stage79_joint_v9"
+DEST = OUT.parent / "stage79_joint_v10"
 # (physical reference, soft scale, offset). These are explicit model conventions,
 # not sensor constants. Inputs: reflectance fractions, K, linear power or radiance
 # in the upstream decoder's common units. Offset moves the origin before asinh.
@@ -176,6 +176,20 @@ class Inputs(Legacy):
             for s in self.m["train"]
         }
 
+    def _pack_view(self, v):
+        return super()._pack_view(v), v.band_names, v.platform, v.calibration
+
+    @staticmethod
+    def _unpack_view(rec):
+        from .descriptors import BoundView
+
+        return BoundView(
+            **vars(Legacy._unpack_view(rec[0])),
+            band_names=rec[1],
+            platform=rec[2],
+            calibration=rec[3],
+        )
+
     def load(self, i):
         # Legacy decoder verifies the source archive against original manifest dates.
         from copy import copy
@@ -189,7 +203,14 @@ class Inputs(Legacy):
             for k in ("acq_date", "window_days", "conflict")
         ):
             raise ValueError("inconsistent decoder contract " + i)
-        return replace(v, date=rec["acq_date"], window=rec["window_days"])
+        from .descriptors import training
+
+        view = training(v, rec)
+        if rec["payload"] == "S2_MSI":
+            from .descriptors import S2
+
+            self.obs[i]["band_indices"] = tuple(S2.index(k) for k in view.band_names)
+        return view
 
 
 def square(v):

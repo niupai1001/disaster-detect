@@ -165,7 +165,20 @@ def bundle(d, rows, stats, seed=0, device="cuda", cross=True, cross_latent=False
                 did = dir_keys.setdefault((i, dest), len(dir_keys))
                 dir_ix.append(did)
                 scales.append(v_scales[j])
-                targets.append(replace(v, bands=(v.bands[j],), native_bands=()))
+                targets.append(
+                    replace(
+                        v,
+                        x=v.x[j : j + 1],
+                        q=v.q[j : j + 1],
+                        bands=(v.bands[j],),
+                        native_bands=(v.band_native_m[j],),
+                        **(
+                            {"band_names": (v.band_names[j],)}
+                            if hasattr(v, "band_names")
+                            else {}
+                        ),
+                    )
+                )
                 metadata.append(
                     dict(v_meta, _band=j, _count=len(v.bands), _native=natives(v)[j])
                 )
@@ -285,7 +298,7 @@ def prefetch_batches(
 
 def frozen():
     f = read(DEST / "availability.json")
-    if f.get("version") != 9 or f["manifest"] != sha(OUT / "manifest.json"):
+    if f.get("version") != 10 or f["manifest"] != sha(OUT / "manifest.json"):
         raise ValueError("Availability check belongs to another split")
     return REFERENCES, set(f["empty"])
 

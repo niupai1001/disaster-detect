@@ -99,7 +99,13 @@ def spectrum(p, applicable=True):
         else None
     )
     srf = p.srf
-    measured = applicable and bool(srf.samples) and srf.status == "observed"
+    # Catalog promotes only verified detector/platform means to observed.
+    measured = (
+        applicable
+        and bool(srf.samples)
+        and srf.status == "observed"
+        and "derived_gaussian" not in srf.source.lower()
+    )
     if measured:
         a = np.asarray(srf.samples, dtype=float)
         x = a[:, 0] * UNITS[srf.unit]

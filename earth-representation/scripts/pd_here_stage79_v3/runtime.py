@@ -42,7 +42,7 @@ def signature(arch="base"):
     return {
         "lock": lock(),
         "availability": sha(DEST / "availability.json"),
-        "format": 9,
+        "format": 10,
         "index": sha(DEST / "index.json"),
         "arch": arch,
         "contract": contract(arch),
@@ -208,7 +208,7 @@ def checkpoint(path, net, opt, i, args, history):
     tmp = path.with_suffix(".tmp")
     torch.save(
         {
-            "version": 9,
+            "version": 10,
             "signature": signature(args["arch"]),
             "step": i,
             "config": args,
@@ -227,7 +227,7 @@ def checkpoint(path, net, opt, i, args, history):
 
 def restore(path, net, opt, args, prefix):
     ck = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
-    assert ck.get("version") == 9 and ck["signature"] == signature(args["arch"])
+    assert ck.get("version") == 10 and ck["signature"] == signature(args["arch"])
     old = ck["config"]
     for k in ("arch", "desc_mode", "total_steps", "seed", "execution"):
         assert old[k] == args[k]
@@ -351,7 +351,7 @@ def require_gate(mode, seed, arch="base"):
         raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
     gate = read(result)
     if not (
-        gate.get("version") == 9
+        gate.get("version") == 10
         and gate.get("passed") is True
         and gate.get("updates") == 0
         and gate["descriptor"] == mode
