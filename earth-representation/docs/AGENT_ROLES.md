@@ -1,11 +1,11 @@
 # Agent 职责与交接
 
-Joint v8 以 v7（0ac846e）为直接前版，输出写入 `outputs/pd_here_s60/stage79_joint_v8`，格式版本 8，拒绝加载 v5/v6/v7 导出与断点。取消入口 32/96 通道角色划分，新增 `--arch {base,scratch_wide,shallow_phys}` 三组受控架构对照；三组第 0 步硬性门禁全部通过，已获授权进入 4,000 步 `j_cj` 受控对照训练与 `train/val` 验证。详见 RESULTS.md。
+Joint v9 以 v8（`46f7a07`）为直接前版，输出写入 `outputs/pd_here_s60/stage79_joint_v9`，格式版本 9，拒绝加载 v5–v8 导出与断点。修复入口超网络尺度放大/无热身与 `scratch_wide` 初始化/LayerScale 问题；三组第 0 步硬性门禁全部通过，进入 4,000 步 `j_cj` 受控对照训练与 `train/val` 验证。详见 RESULTS.md。
 ## 联合观测描述重构的交接
 
-基线为 stage79-joint 的 4dd1060a47dc13e727e9a4fe9befdc0275368959。本次集成范围为 scripts/pd_here_stage79_v3、对应的 gate、train、eval 三个入口及 tests/test_stage79_joint.py。沿用冻结清单与既有数据读取器，新产物仅写入 outputs/pd_here_s60/stage79_joint_v8。禁止复用旧预检、断点或评分卡。完成源码和 CPU 测试不代表真实预检通过，正式训练仍需单独安排。
+基线为 stage79-joint 的 4dd1060a47dc13e727e9a4fe9befdc0275368959。本次集成范围为 scripts/pd_here_stage79_v3、对应的 gate、train、eval 三个入口及 tests/test_stage79_joint.py。沿用冻结清单与既有数据读取器，新产物仅写入 outputs/pd_here_s60/stage79_joint_v9。禁止复用旧预检、断点或评分卡。完成源码和 CPU 测试不代表真实预检通过，正式训练仍需单独安排。
 
-v8 维护者须同时核对清单与 index.json、注册词表、分区缓存来源、初始权重、固定面板、架构签名（`arch`）和全部硬性工程/物理底线检查。验证只允许拟合冻结读出且物理零读取测试集。
+v9 维护者须同时核对清单与 index.json、注册词表、分区缓存来源、初始权重、固定面板、架构签名（`arch`）和全部硬性工程/物理底线检查。验证只允许拟合冻结读出且物理零读取测试集。
 
 ## 当前实验交接
 

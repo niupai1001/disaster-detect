@@ -1,10 +1,10 @@
 # 跨卫星地表表征
 
-Joint v8 以 v7（0ac846e）为直接前版，输出改至 `outputs/pd_here_s60/stage79_joint_v8`，格式升级为版本 8，严格拒载旧版 v5/v6/v7 产物。v8 取消入口 32/96 人工通道角色划分，恢复全通道自由各向同性正交初始化，修复被动偏振 `or` 边界条件，并新增 `--arch {base,scratch_wide,shallow_phys}` 三组架构受控对照及训练后 `validation` / `train-diag` 评测入口。三组第 0 步硬性门禁（11 项）已全部通过，详见 RESULTS.md。
+Joint v9 以 v8（`46f7a07`）为直接前版，输出改至 `outputs/pd_here_s60/stage79_joint_v9`，格式升级为版本 9，严格拒载旧版 v5–v8 产物。v9 在保持三组架构（`base`、`scratch_wide`、`shallow_phys`）第 0 步函数定义不变的前提下，修复了 v8 在前 1,250 步前缀坍塌的两处优化与初始化根因：入口生成器增加 `d/8` 归一化与列缩放缓冲 `col_scale` 统一 33 列初始权重 RMS、采用三段热身调度（先热身随机头 250 步，再启动入口与 `scratch_wide` 主干），并为 `scratch_wide` 补齐标准 Swin `trunc_normal_(0.02)` 零偏置初始化与可学 LayerScale（`0.1`）。三组第 0 步硬性门禁（11 项）已全部通过，详见 RESULTS.md。
 
 ## Stage 79 联合物理观测描述与动态卷积入口
 
-本次源码基于 stage79-joint 的 `4dd1060a47dc13e727e9a4fe9befdc0275368959`。沿用三条脚本路径，输出改到 `outputs/pd_here_s60/stage79_joint_v8`。旧版 V3 及 v5/v6/v7 的断点、统计表、评分和准入状态不参与本版运行。方法和假设见 [DESIGN](docs/DESIGN.md)，元数据、单位和匹配规则见 [DATA](docs/DATA.md)。
+本次源码基于 stage79-joint 的 `4dd1060a47dc13e727e9a4fe9befdc0275368959`。沿用三条脚本路径，输出改到 `outputs/pd_here_s60/stage79_joint_v9`。旧版 V3 及 v5–v8 的断点、统计表、评分和准入状态不参与本版运行。方法和假设见 [DESIGN](docs/DESIGN.md)，元数据、单位和匹配规则见 [DATA](docs/DATA.md)。
 
 ### 应用与核对
 

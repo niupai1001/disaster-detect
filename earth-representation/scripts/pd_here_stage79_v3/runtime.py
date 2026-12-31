@@ -42,12 +42,12 @@ def signature(arch="base"):
     return {
         "lock": lock(),
         "availability": sha(DEST / "availability.json"),
-        "format": 8,
+        "format": 9,
         "index": sha(DEST / "index.json"),
         "arch": arch,
         "contract": contract(arch),
         "fixed_panels": {p: panel_hash(p) for p in ("S2_MSI", "S1_SAR", "L8_TIRS")},
-        "budget": [BS, 1250, 1749, 1750, 2749, 0.60],
+        "budget": [BS, 250, 1250, 1749, 1750, 2749, 0.60],
         "legacy": legacy_hashes(),
         "census": sha(DEST / "census.json"),
         "code": {
@@ -100,11 +100,19 @@ def optim(net):
         == sum(1 for k, _ in net.named_parameters() if not k.startswith("teacher."))
     )
     groups = [
-        {"wide": wide, "name": k, "params": p, "lr": lr, "peak": lr, "start": e}
-        for k, p, lr, e in [
-            ("backbone", backbone, 2e-4 if wide else 1e-5, 0 if wide else 1250),
-            ("entry", entry, 2e-4, 0),
-            ("heads", head, 2e-4, 0),
+        {
+            "wide": wide,
+            "name": k,
+            "params": p,
+            "lr": lr,
+            "peak": lr,
+            "start": e,
+            "warm": w,
+        }
+        for k, p, lr, e, w in [
+            ("backbone", backbone, 1e-4 if wide else 1e-5, 250 if wide else 1250, 500),
+            ("entry", entry, 6e-5, 250, 250),
+            ("heads", head, 2e-4, 0, 250),
         ]
     ]
     return torch.optim.AdamW(groups, fused=True, weight_decay=0.04)
@@ -130,19 +138,21 @@ def fixed(d, stats, bad):
     return panel(d, stats, bad, "S2_MSI")
 
 
-def unhealthy(z, base, lv):
+def unhealthy(z, base, lv, wide=False):
     key = f"C{lv}_rank"
     cos = z.get(f"C{lv}_cos", 0)
     if not math.isfinite(z[key]) or not math.isfinite(cos):
         raise FloatingPointError(key)
+    if wide:
+        return cos >= 0.97 or z[key] < 2.0
     return cos >= 0.97 or z[key] < max(
         10 if lv == 2 else 6, 0 if base is None else 0.60 * base[key]
     )
 
 
-def collapsed(history, base):
+def collapsed(history, base, wide=False):
     return len(history) >= 3 and any(
-        all(unhealthy(z, base, lv) for z in history[-3:]) for lv in (2, 3)
+        all(unhealthy(z, base, lv, wide) for z in history[-3:]) for lv in (2, 3)
     )
 
 
@@ -159,10 +169,13 @@ def schedule(opt, i, total):
             for p in g["params"]:
                 p.requires_grad_(j >= 0)
             g["active"] = j >= 0
-        if (g.get("wide") or g["name"] == "backbone") and j < 500:
-            g["lr"] = g["peak"] * max(0, j) / 499
+        warm = g["warm"]
+        if j < 0:
+            g["lr"] = 0.0
+        elif j < warm:
+            g["lr"] = g["peak"] * j / max(1, warm - 1)
         else:
-            start = 499 if g.get("wide") else 1749 if g["name"] == "backbone" else 0
+            start = g["start"] + warm - 1
             g["lr"] = (
                 g["peak"]
                 * (1 + math.cos(math.pi * (i - start) / max(1, total - 1 - start)))
@@ -195,7 +208,7 @@ def checkpoint(path, net, opt, i, args, history):
     tmp = path.with_suffix(".tmp")
     torch.save(
         {
-            "version": 8,
+            "version": 9,
             "signature": signature(args["arch"]),
             "step": i,
             "config": args,
@@ -214,7 +227,7 @@ def checkpoint(path, net, opt, i, args, history):
 
 def restore(path, net, opt, args, prefix):
     ck = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
-    assert ck.get("version") == 8 and ck["signature"] == signature(args["arch"])
+    assert ck.get("version") == 9 and ck["signature"] == signature(args["arch"])
     old = ck["config"]
     for k in ("arch", "desc_mode", "total_steps", "seed", "execution"):
         assert old[k] == args[k]
@@ -338,7 +351,7 @@ def require_gate(mode, seed, arch="base"):
         raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
     gate = read(result)
     if not (
-        gate.get("version") == 8
+        gate.get("version") == 9
         and gate.get("passed") is True
         and gate.get("updates") == 0
         and gate["descriptor"] == mode
@@ -390,7 +403,8 @@ def run(name, stop_at, init_prefix, resume, **args):
     net.monitor = dict(
         hash=panel.panel_hash,
         mode=args["desc_mode"],
-        base=None if args["arch"] == "scratch_wide" else diagnose(net.encoder, panel),
+        wide=args["arch"] == "scratch_wide",
+        base=diagnose(net.encoder, panel),
         epochs=[],
     )
     path = folder / "resume.pt"
@@ -481,9 +495,10 @@ def run(name, stop_at, init_prefix, resume, **args):
                 h[-1].update(track())
                 if i == 1250:
                     z = h[-1]["online"]
+                    wide_mon = net.monitor.get("wide", False)
                     if not (
-                        not unhealthy(z, net.monitor["base"], 2)
-                        and not unhealthy(z, net.monitor["base"], 3)
+                        not unhealthy(z, net.monitor["base"], 2, wide_mon)
+                        and not unhealthy(z, net.monitor["base"], 3, wide_mon)
                         and z["C2_cos"] < 0.97
                         and z["C3_cos"] < 0.97
                     ):
@@ -508,7 +523,11 @@ def run(name, stop_at, init_prefix, resume, **args):
                     fail("Nonfinite diagnostics")
                 if i % span == 0 and i - span >= 1250:
                     net.monitor["epochs"].append(h[-1]["online"])
-                    if collapsed(net.monitor["epochs"], net.monitor["base"]):
+                    if collapsed(
+                        net.monitor["epochs"],
+                        net.monitor["base"],
+                        net.monitor.get("wide", False),
+                    ):
                         fail("Individual layer collapse")
 
             if i in (1250, 4000, 8000, 14000, total):

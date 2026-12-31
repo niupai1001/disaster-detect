@@ -16,7 +16,11 @@ from pd_here_stage79_v2.model import (
     means,
     sum_by,
 )
-from timm.models.swin_transformer import checkpoint_filter_fn
+from timm.models.swin_transformer import (
+    PatchMerging,
+    SwinTransformerBlock,
+    checkpoint_filter_fn,
+)
 from torch import nn
 
 from .data import ROOT, transform
@@ -62,18 +66,98 @@ class _Conditioned(nn.Module):
         return tuple(Encoder.backbone_forward(self, h, c))
 
 
+class _ScaledSwinBlock(SwinTransformerBlock):
+    def __init__(self, *args, ls_init=0.1, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.ls1 = nn.Parameter(torch.full((self.dim,), ls_init))
+        self.ls2 = nn.Parameter(torch.full((self.dim,), ls_init))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        B, H, W, C = x.shape
+        x = x + self.drop_path1(self.ls1 * self._attn(self.norm1(x)))
+        x = x.reshape(B, -1, C)
+        x = x + self.drop_path2(self.ls2 * self.mlp(self.norm2(x)))
+        x = x.reshape(B, H, W, C)
+        return x
+
+
+class _ScaledSwinStage(nn.Module):
+    def __init__(
+        self,
+        dim,
+        out_dim,
+        input_resolution,
+        depth,
+        downsample,
+        num_heads,
+        ls_init=0.1,
+    ):
+        super().__init__()
+        out_res = (
+            tuple(i // 2 for i in input_resolution) if downsample else input_resolution
+        )
+        self.downsample = (
+            PatchMerging(dim=dim, out_dim=out_dim) if downsample else nn.Identity()
+        )
+        self.blocks = nn.Sequential(
+            *(
+                _ScaledSwinBlock(
+                    dim=out_dim,
+                    input_resolution=out_res,
+                    num_heads=num_heads,
+                    window_size=7,
+                    shift_size=0 if i % 2 == 0 else 3,
+                    dynamic_mask=True,
+                    mlp_ratio=4.0,
+                    ls_init=ls_init,
+                )
+                for i in range(depth)
+            )
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.blocks(self.downsample(x))
+
+
 class GraphAccel(LegacyGraph):
     def student_backbone(self, h, cond=None):
         if cond is None:
             return super().student_backbone(h)
-        key = (
-            len(h),
-            self.net.encoder.training,
-            next(self.net.encoder.layers.parameters()).requires_grad,
+        n = len(h)
+        training = self.net.encoder.training
+        bb_grad = next(self.net.encoder.layers.parameters()).requires_grad
+        mod_grad = any(
+            p.requires_grad for p in self.net.encoder.shallow_mod.parameters()
         )
-        if self._stu_phase != key:
+        h_grad = h.requires_grad
+        c_grad = cond.requires_grad
+        phase = (training, h_grad, c_grad, bb_grad, mod_grad)
+        if self._stu_phase != phase:
             self._stu_graphs.clear()
-            self._stu_phase = key
+            self._stu_nograd_graphs.clear()
+            self._stu_phase = phase
+        if not (h_grad or c_grad or bb_grad or mod_grad):
+            rec = self._stu_nograd_graphs.get(n)
+            if rec is None:
+                x, c = torch.zeros_like(h), torch.zeros_like(cond)
+                core = _Conditioned(self.net.encoder)
+                stream = torch.cuda.Stream()
+                stream.wait_stream(torch.cuda.current_stream())
+                with self._capture_rng(), torch.cuda.stream(stream), torch.no_grad():
+                    for _ in range(3):
+                        core(x, c)
+                torch.cuda.current_stream().wait_stream(stream)
+                g = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(g), torch.no_grad():
+                    y = core(x, c)
+                rec = (g, x, c, y)
+                self._stu_nograd_graphs[n] = rec
+            g, x, c, y = rec
+            x.copy_(h)
+            c.copy_(cond)
+            g.replay()
+            return [t.clone() for t in y]
+        key = (n, phase)
         if key not in self._stu_graphs:
             with self._capture_rng():
                 samples = tuple(
@@ -116,12 +200,17 @@ class Entry(nn.Module):
         super().__init__()
         self.operator = Operator(mode)
         self.generate = nn.Linear(128, dim * 33, bias=False)
+        self.register_buffer(
+            "col_scale",
+            torch.tensor([1.0] * 16 + [0.25] * 16 + [0.25]).view(1, 1, 1, 33),
+            persistent=False,
+        )
         with torch.no_grad():
             groups = [
                 nn.init.orthogonal_(torch.empty(dim * n, 128), gain=g).reshape(
                     dim, n, 128
                 )
-                for n, g in ((16, 1.0), (16, 0.25), (1, 0.0625))
+                for n, g in ((16, 8.0), (16, 8.0), (1, 2.0))
             ]
             self.generate.weight.copy_(torch.cat(groups, 1).flatten(0, 1))
         self.proj = nn.Linear(dim, dim, bias=False)
@@ -129,7 +218,10 @@ class Entry(nn.Module):
         self.norm = nn.LayerNorm(dim)
 
     def kernels(self, d):
-        w = self.generate(d).unflatten(-1, (self.proj.out_features, 33))
+        w = (
+            self.generate(d * 0.125).unflatten(-1, (self.proj.out_features, 33))
+            * self.col_scale
+        )
         # Centre across OUTPUT filters, never across pixels or input bands.
         # Flat targets and single-band images must retain their DC information.
         return w - w.mean(-2, keepdim=True)
@@ -175,26 +267,31 @@ class Encoder(nn.Module):
         self.entry = Entry(input_mode, self.widths[0])
         self.mask = nn.Parameter(torch.randn(self.widths[0]) * 0.02)
         if wide:
-            from timm.models.swin_transformer import SwinTransformerStage
-
             self.layers = nn.Sequential(
                 *(
-                    SwinTransformerStage(
+                    _ScaledSwinStage(
                         dim=self.widths[max(0, i - 1)],
                         out_dim=d,
                         input_resolution=(side, side),
                         depth=depth,
                         downsample=i > 0,
                         num_heads=d // 32,
-                        window_size=7,
-                        dynamic_mask=True,
-                        mlp_ratio=4.0,
+                        ls_init=0.1,
                     )
                     for i, (d, side, depth) in enumerate(
                         zip(self.widths, (56, 56, 28, 14), (2, 2, 4, 2))
                     )
                 )
             )
+            with torch.no_grad():
+                for mod in self.layers.modules():
+                    if isinstance(mod, nn.Linear):
+                        nn.init.trunc_normal_(mod.weight, std=0.02)
+                        if mod.bias is not None:
+                            nn.init.zeros_(mod.bias)
+                    elif isinstance(mod, nn.LayerNorm):
+                        nn.init.ones_(mod.weight)
+                        nn.init.zeros_(mod.bias)
         else:
             m = timm.create_model(
                 "swin_base_patch4_window7_224.ms_in22k",

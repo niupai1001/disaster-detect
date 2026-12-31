@@ -343,7 +343,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 8 and meta["step"] == 0
+    assert meta["version"] == 9 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -424,7 +424,7 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
-        "version": 8,
+        "version": 9,
         "arch": "base",
         "passed": True,
         "seed": 73,
@@ -808,7 +808,7 @@ def test_exclusion_and_h1_rows(monkeypatch):
     assert {r["dt_days"] for r in report["records"]} == {0, 1}
 
 
-@pytest.mark.parametrize("legacy", [5, 6, 7])
+@pytest.mark.parametrize("legacy", [5, 6, 7, 8])
 def test_legacy_cannot_load(tmp_path, legacy):
     ck = tmp_path / "old.pt"
     torch.save(
@@ -864,7 +864,12 @@ def test_isotropic(dim):
     g = e.generate.weight.view(dim, 33, 128)
     assert g[:, :16].sum(1).norm(dim=1).gt(0).all()
     assert g[:, :16].std(1).norm(dim=1).gt(0).all()
-    pix, m, b = [a.square().mean().sqrt() for a in g.split([16, 16, 1], 1)]
+    raw_pix, raw_m, raw_b = [a.square().mean().sqrt() for a in g.split([16, 16, 1], 1)]
+    torch.testing.assert_close(
+        torch.stack([raw_m, raw_b]) / raw_pix, torch.tensor([1.0, 1.0])
+    )
+    scaled = g * e.col_scale.view(1, 33, 1)
+    pix, m, b = [a.square().mean().sqrt() for a in scaled.split([16, 16, 1], 1)]
     torch.testing.assert_close(torch.stack([m, b]) / pix, torch.tensor([0.25, 0.25]))
     rx = replace(radar()[0], tx_pol=None)
     assert ph.fields(pack(view((rx,))).raw)[1][0, 0, 3] == -1
@@ -911,6 +916,17 @@ def test_architectures(tmp_path, monkeypatch):
     del mod, out, d, c, other
     net = Model(True, arch="scratch_wide")
     assert 80e6 < sum(p.numel() for p in net.encoder.parameters()) < 105e6
+    ls_params = [
+        p
+        for k, p in net.encoder.layers.named_parameters()
+        if k.endswith((".ls1", ".ls2"))
+    ]
+    assert len(ls_params) == 20 and all(
+        torch.allclose(p, torch.full_like(p, 0.1)) for p in ls_params
+    )
+    for mod in net.encoder.layers.modules():
+        if isinstance(mod, torch.nn.Linear) and mod.bias is not None:
+            assert float(mod.bias.detach().abs().max()) == 0.0
     with torch.no_grad():
         assert [tuple(x.shape[1:]) for x in net.encoder(a, True)[0]] == [
             (3136, 256),
@@ -919,9 +935,30 @@ def test_architectures(tmp_path, monkeypatch):
             (49, 1024),
         ]
     opt = runtime.optim(net)
-    for i, lr in [(0, 0), (499, 0.0002), (3999, 0)]:
-        runtime.schedule(opt, i, 4000)
-        assert all(g["active"] and g["lr"] == lr for g in opt.param_groups)
+    by_name = lambda o: {g["name"]: g for g in o.param_groups}
+    runtime.schedule(opt, 0, 4000)
+    gs = by_name(opt)
+    assert gs["heads"]["active"] and gs["heads"]["lr"] == 0.0
+    assert not gs["entry"]["active"] and gs["entry"]["lr"] == 0.0
+    assert not gs["backbone"]["active"] and gs["backbone"]["lr"] == 0.0
+    runtime.schedule(opt, 249, 4000)
+    assert gs["heads"]["lr"] == pytest.approx(2e-4)
+    assert not gs["entry"]["active"] and not gs["backbone"]["active"]
+    runtime.schedule(opt, 499, 4000)
+    assert gs["entry"]["active"] and gs["entry"]["lr"] == pytest.approx(6e-5)
+    assert gs["backbone"]["active"] and gs["backbone"]["lr"] == pytest.approx(
+        1e-4 * 249 / 499
+    )
+    runtime.schedule(opt, 749, 4000)
+    assert gs["backbone"]["lr"] == pytest.approx(1e-4)
+    runtime.schedule(opt, 3999, 4000)
+    assert all(g["active"] and g["lr"] == pytest.approx(0.0) for g in opt.param_groups)
+    base_opt = runtime.optim(Model(False, arch="base"))
+    bg = by_name(base_opt)
+    runtime.schedule(base_opt, 1249, 4000)
+    assert bg["entry"]["active"] and not bg["backbone"]["active"]
+    runtime.schedule(base_opt, 1749, 4000)
+    assert bg["backbone"]["active"] and bg["backbone"]["lr"] == pytest.approx(1e-5)
     assert (
         ev.validation_path(tmp_path / "ema_20.pt", 20).name
         == "ema_20_val_scorecard.json"
@@ -964,3 +1001,11 @@ def test_absolute_monitor():
     assert not runtime.collapsed([z] * 3, None)
     assert runtime.collapsed([dict(z, C3_cos=0.97)] * 3, None)
     assert runtime.collapsed([z] * 3, dict(C2_rank=40, C3_rank=20))
+    w_ok = dict(C2_rank=3.1, C3_rank=2.8, C2_cos=0.48, C3_cos=0.51)
+    assert not runtime.collapsed([w_ok] * 3, dict(C2_rank=3.9, C3_rank=4.8), wide=True)
+    assert runtime.collapsed(
+        [dict(w_ok, C3_rank=1.8)] * 3, dict(C2_rank=3.9, C3_rank=4.8), wide=True
+    )
+    assert runtime.collapsed(
+        [dict(w_ok, C2_cos=0.97)] * 3, dict(C2_rank=3.9, C3_rank=4.8), wide=True
+    )

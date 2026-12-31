@@ -27,8 +27,10 @@ def contract(arch="base"):
         pol_dims=15,
         pol_init="pi/4",
         entry_init="isotropic",
+        entry_scale="d/8+col_scale",
+        scratch_init="swin_trunc_ls0.1",
         arch=arch,
-        version=8,
+        version=9,
         scale="pi/8",
         gain=[1, 0.25, 0.25],
         units=REFERENCES,
@@ -44,7 +46,7 @@ def export_encoder(enc, path, stats, step=0):
     torch.save(
         {
             "format": "pd_here_stage79_joint",
-            "version": 8,
+            "version": 9,
             "arch": enc.arch,
             "contract": contract(enc.arch),
             "input_mode": getattr(enc, "input_mode", "dual"),
@@ -64,7 +66,7 @@ def load_encoder(path, device="cuda", *, for_inference=False):
     ck = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     if (
         ck.get("format") != "pd_here_stage79_joint"
-        or ck.get("version") != 8
+        or ck.get("version") != 9
         or ck.get("contract") != contract(ck.get("arch"))
         or ck.get("stats") != REFERENCES
     ):
@@ -692,7 +694,7 @@ def validation_only(ck, probe):
     if adapter.meta["step"] < 0 or any(
         p.requires_grad for p in adapter.enc.parameters()
     ):
-        raise ValueError("Expected frozen v8 encoder")
+        raise ValueError("Expected frozen v9 encoder")
     report = {
         "name": ck.parent.name,
         "adapter": "stage79_v3",

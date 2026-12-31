@@ -1,4 +1,4 @@
-"""Joint v8 entry: scorecard via official adapter API, or H1/probe for a run."""
+"""Joint v9 entry: scorecard via official adapter API, or H1/probe for a run."""
 
 import gc
 import os
