@@ -20,7 +20,7 @@ from pd_here_stage79_v2.data import (  # noqa: F401
 )
 from torch.nn import functional as F
 
-DEST = OUT.parent / "stage79_joint_v13"
+DEST = OUT.parent / "stage79_joint_v14"
 # (physical reference, soft scale, offset). These are explicit model conventions,
 # not sensor constants. Inputs: reflectance fractions, K, linear power or radiance
 # in the upstream decoder's common units. Offset moves the origin before asinh.
@@ -61,36 +61,80 @@ def inverse(z, ref, soft, offset):
 
 
 def visible(v, key, seed):
-    """Mask only by support. Target choice, wavelengths and sensor names are never consulted."""
+    """Equal-budget (~25% visible) multi-scale spatial + spectral masking. Support-only."""
     if seed is None:
         return v.q
     rng = random.Random(f"joint:{seed}:{key}")
     avail = v.q.flatten(1).any(1).nonzero().flatten().tolist()
     if not avail:
         raise ValueError("empty support")
-    # Use entire visible channels for spatial context or withhold whole bands.
     q = v.q.clone()
-    if len(avail) > 1 and rng.random() < 0.5:
-        n = rng.randrange(1, len(avail))
-        # No newly sampled exact three-channel input in the sealed RGB protocol.
-        if len(avail) - n == 3:
-            n += 1
-        q[rng.sample(avail, n)] = False
-        return q
-    # Draw half of the supported 16 x 16 tiles. Tiny crops use a pixel split.
+    n_avail = len(avail)
+    # 1. Choose equal-visibility (~25%) spatial/spectral budget (never 0% spatial mask).
+    if n_avail == 1:
+        n_drop, r_s = 0, 0.75
+    elif n_avail == 2:
+        if rng.random() < 0.6:
+            n_drop, r_s = 0, 0.75
+        else:
+            n_drop, r_s = 1, 0.50
+    else:
+        u = rng.random()
+        if u < 0.34:
+            n_drop, r_s = 0, 0.75
+        elif u < 0.67:
+            n_drop, r_s = max(1, round(n_avail * 0.50)), 0.50
+        else:
+            n_drop, r_s = max(1, round(n_avail * 0.25)), 0.67
+        n_drop = min(n_drop, n_avail - 1)
+        # Never create a newly sampled exact three-channel input in the sealed RGB protocol.
+        if n_drop > 0 and n_avail - n_drop == 3:
+            n_drop = n_drop + 1 if n_drop + 1 < n_avail else n_drop - 1
+        if n_drop > 0:
+            r_b = n_drop / n_avail
+            r_s = min(0.75, max(0.35, 1.0 - 0.25 / max(1e-6, 1.0 - r_b)))
+    if n_drop > 0:
+        q[rng.sample(avail, n_drop)] = False
+    # 2. Multi-scale spatial block masking: coarse 32x32 (C3) + 16x16 (C2) blocks.
     k = (224 - v.n) // 2
     on = F.pad(q.any(0), (k, 224 - v.n - k) * 2)
-    ids = F.max_pool2d(on[None].float(), 16).flatten().nonzero().flatten().tolist()
-    if len(ids) > 1:
-        hole = torch.zeros(196, dtype=torch.bool)
-        hole[rng.sample(ids, len(ids) // 2)] = True
-        keep = ~hole.view(14, 14).repeat_interleave(16, 0).repeat_interleave(16, 1)
-        return q & keep[k : k + v.n, k : k + v.n]
+    ids14 = F.max_pool2d(on[None].float(), 16).flatten().nonzero().flatten().tolist()
+    if len(ids14) > 1:
+        hole14 = torch.zeros(14, 14, dtype=torch.bool)
+        ids7 = F.max_pool2d(on[None].float(), 32).flatten().nonzero().flatten().tolist()
+        target14 = max(1, min(len(ids14) - 1, round(len(ids14) * r_s)))
+        if len(ids7) > 1:
+            n7 = max(1, min(len(ids7) - 1, round(len(ids7) * min(0.50, r_s * 0.65))))
+            for idx7 in rng.sample(ids7, n7):
+                r7, c7 = divmod(idx7, 7)
+                hole14[2 * r7 : 2 * r7 + 2, 2 * c7 : 2 * c7 + 2] = True
+            # Ensure at least one supported 16x16 tile remains visible.
+            sup14 = torch.zeros(14, 14, dtype=torch.bool)
+            sup14.flatten()[ids14] = True
+            if not (sup14 & ~hole14).any():
+                keep_one = rng.choice(ids14)
+                hole14.flatten()[keep_one] = False
+        cur = int(hole14.flatten()[ids14].sum())
+        if cur < target14:
+            rem = [i for i in ids14 if not hole14.flatten()[i]]
+            add = min(len(rem) - 1, target14 - cur)
+            if add > 0:
+                hole14.flatten()[rng.sample(rem, add)] = True
+        keep = ~hole14.repeat_interleave(16, 0).repeat_interleave(16, 1)
+        out = q & keep[k : k + v.n, k : k + v.n]
+        if out.any() and (v.q & ~out).any():
+            return out
     valid = on.flatten().nonzero().flatten().tolist()
     if len(valid) > 1:
-        on.flatten()[rng.sample(valid, len(valid) // 2)] = False
-        return q & on[k : k + v.n, k : k + v.n]
-    if len(avail) > 1:
+        n_px = max(1, min(len(valid) - 1, round(len(valid) * r_s)))
+        on.flatten()[rng.sample(valid, n_px)] = False
+        out = q & on[k : k + v.n, k : k + v.n]
+        if out.any() and (v.q & ~out).any():
+            return out
+    if n_drop > 0 and q.any() and (v.q & ~q).any():
+        return q
+    if n_avail > 1:
+        q = v.q.clone()
         q[rng.choice(avail)] = False
         return q
     raise ValueError("Observation needs two valid samples for masked learning")

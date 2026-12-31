@@ -42,13 +42,13 @@ def signature(arch="base", entry_mode="xband_integral"):
     return {
         "lock": lock(),
         "availability": sha(DEST / "availability.json"),
-        "format": 13,
+        "format": 14,
         "index": sha(DEST / "index.json"),
         "arch": arch,
         "entry_mode": entry_mode,
         "contract": contract(arch, entry_mode),
         "fixed_panels": {p: panel_hash(p) for p in ("S2_MSI", "S1_SAR", "L8_TIRS")},
-        "budget": [BS, 250, 500, 999, 1000, 1999, 1e-4, 2e-4],
+        "budget": [BS, 250, 500, 999, 1000, 1999, 1e-4, 3e-5, 2e-4],
         "legacy": legacy_hashes(),
         "census": sha(DEST / "census.json"),
         "code": {
@@ -86,7 +86,18 @@ def optim(net):
         *net.encoder.shallow_mod.parameters(),
     ]
     wide = net.encoder.arch == "scratch_wide"
-    backbone = [*net.encoder.layers.parameters(), *net.encoder.exits.parameters()]
+    backbone_shallow = [
+        *net.encoder.layers[0].parameters(),
+        *net.encoder.layers[1].parameters(),
+        *net.encoder.exits[0].parameters(),
+        *net.encoder.exits[1].parameters(),
+    ]
+    backbone_deep = [
+        *net.encoder.layers[2].parameters(),
+        *net.encoder.layers[3].parameters(),
+        *net.encoder.exits[2].parameters(),
+        *net.encoder.exits[3].parameters(),
+    ]
     head = [
         *net.readout.parameters(),
         *net.response.parameters(),
@@ -95,9 +106,10 @@ def optim(net):
     ]
     if net.cross_latent is not None:
         head.extend(net.cross_latent.parameters())
+    all_params = entry + backbone_shallow + backbone_deep + head
     assert (
-        len(set(map(id, entry + backbone + head)))
-        == len(entry + backbone + head)
+        len(set(map(id, all_params)))
+        == len(all_params)
         == sum(1 for k, _ in net.named_parameters() if not k.startswith("teacher."))
     )
     groups = [
@@ -111,7 +123,14 @@ def optim(net):
             "warm": w,
         }
         for k, p, lr, e, w in [
-            ("backbone", backbone, 1e-4, 250 if wide else 500, 500),
+            ("backbone_shallow", backbone_shallow, 1e-4, 250 if wide else 500, 500),
+            (
+                "backbone_deep",
+                backbone_deep,
+                1e-4 if wide else 3e-5,
+                250 if wide else 500,
+                500,
+            ),
             ("entry", entry, 2e-4, 250, 250),
             ("heads", head, 2e-4, 0, 250),
         ]
@@ -220,8 +239,8 @@ def schedule(opt, i, total):
             )
 
 
-def gradients(net, m):
-    a = m["fine"] + 0.5 * m["deep"] + 0.5 * m["self_f"]
+def gradients(net, m, self_weight=0.5):
+    a = m["fine"] + 0.5 * m["deep"] + self_weight * m["self_f"]
     b = m["cross_y"] + 0.5 * m.get("cross_f", 0)
     out = {}
     for name, mod in [("entry", net.encoder.entry), ("backbone", net.encoder.layers)]:
@@ -241,11 +260,82 @@ def gradients(net, m):
     return out
 
 
+def calibrate_self_scale(net, d, stats, bad, step=500, n_batches=4, rho=0.5):
+    """One-shot zero-update gradient-norm calibration on L2[-1] (Stage 73B principle)."""
+    import statistics as st
+
+    shared = list(net.encoder.layers[2].blocks[-1].parameters())
+    saved_req = [p.requires_grad for p in net.parameters()]
+    saved_ver = [p._version for p in net.parameters()]
+    devices = [0] if next(net.parameters()).is_cuda else []
+    ratios = []
+    gp_list = []
+    gj_list = []
+    span = len(d.m["train"]) // BS
+    try:
+        for p in net.parameters():
+            p.requires_grad_(False)
+        for p in shared:
+            p.requires_grad_(True)
+        with torch.random.fork_rng(devices=devices):
+            ep = step // span
+            rows = list(allrows(d, bad, ep))
+            for k in range(n_batches):
+                j = step + k
+                if j // span != ep:
+                    ep = j // span
+                    rows = list(allrows(d, bad, ep))
+                slot = j % span
+                b = bundle(
+                    d,
+                    rows[slot * BS : (slot + 1) * BS],
+                    stats,
+                    j,
+                    device=next(net.parameters()).device,
+                    cross=False,
+                    cross_latent=False,
+                )
+                m = net(b, sf=1.0, cf=0.0, accel=None, self_scale=1.0)
+                gp_t = torch.autograd.grad(
+                    m["fine"] + 0.5 * m["deep"],
+                    shared,
+                    retain_graph=True,
+                    allow_unused=True,
+                )
+                gj_t = torch.autograd.grad(
+                    m["self_f"], shared, retain_graph=False, allow_unused=True
+                )
+                gp = sum(
+                    g.float().square().sum() for g in gp_t if g is not None
+                ).sqrt().item()
+                gj = sum(
+                    g.float().square().sum() for g in gj_t if g is not None
+                ).sqrt().item()
+                del m, b, gp_t, gj_t
+                if gp > 1e-8 and gj > 1e-8 and math.isfinite(gp) and math.isfinite(gj):
+                    gp_list.append(gp)
+                    gj_list.append(gj)
+                    ratios.append(rho * gp / gj)
+    finally:
+        for p, req in zip(net.parameters(), saved_req):
+            p.requires_grad_(req)
+        net.zero_grad(set_to_none=True)
+    assert saved_ver == [p._version for p in net.parameters()], "Calibration mutated weights"
+    j_scale = float(min(10.0, max(0.1, st.median(ratios)))) if ratios else 1.0
+    return dict(
+        j_scale=j_scale,
+        raw_median=float(st.median(ratios)) if ratios else 1.0,
+        gp_median=float(st.median(gp_list)) if gp_list else 0.0,
+        gj_median=float(st.median(gj_list)) if gj_list else 0.0,
+        batches=len(ratios),
+    )
+
+
 def checkpoint(path, net, opt, i, args, history):
     tmp = path.with_suffix(".tmp")
     torch.save(
         {
-            "version": 13,
+            "version": 14,
             "signature": signature(args["arch"], args["entry_mode"]),
             "step": i,
             "config": args,
@@ -264,7 +354,7 @@ def checkpoint(path, net, opt, i, args, history):
 
 def restore(path, net, opt, args, prefix):
     ck = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
-    assert ck.get("version") == 13 and ck["signature"] == signature(
+    assert ck.get("version") == 14 and ck["signature"] == signature(
         args["arch"], args["entry_mode"]
     )
     old = ck["config"]
@@ -390,7 +480,7 @@ def require_gate(mode, seed, arch="base", entry_mode="xband_integral"):
         raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
     gate = read(result)
     if not (
-        gate.get("version") == 13
+        gate.get("version") == 14
         and gate.get("passed") is True
         and gate.get("updates") == 0
         and gate["descriptor"] == mode
@@ -514,9 +604,21 @@ def run(name, stop_at, init_prefix, resume, **args):
             assert i == j
             schedule(opt, i, total)
             sf, cf = weights(i, mode)
+            j_scale = float(net.monitor.get("j_scale", 0.5))
+            self_scale = 2.0 * j_scale
             opt.zero_grad(set_to_none=True)
-            m = net(b, sf, cf, None if cf and i % 250 == 1 else accel)
-            diag = gradients(net, m) if "cross_y" in m and i % 250 == 1 else {}
+            m = net(
+                b,
+                sf,
+                cf,
+                None if cf and i % 250 == 1 else accel,
+                self_scale=self_scale,
+            )
+            diag = (
+                gradients(net, m, self_weight=sf * self_scale)
+                if "cross_y" in m and i % 250 == 1
+                else {}
+            )
             if (
                 not finite_record(diag)
                 or not torch.isfinite(
@@ -572,6 +674,11 @@ def run(name, stop_at, init_prefix, resume, **args):
                     net.teacher.load_state_dict(net.encoder.state_dict(), strict=True)
                     h[-1]["ema"] = diagnose(net.teacher, panel)
                     h[-1]["teacher_synced"] = True
+                    cal_info = calibrate_self_scale(net, d, stats, bad, step=500)
+                    net.monitor["j_scale"] = cal_info["j_scale"]
+                    net.monitor["self_calibration"] = cal_info
+                    h[-1]["self_calibration"] = cal_info
+                    print("CALIBRATE_SELF_L2_LAST", cal_info, flush=True)
                 if i in (500, 2000, 4000, 8000, end):
                     h[-1]["ema_extra"] = extra_panels()
                     if not all(

@@ -343,7 +343,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 13 and meta["step"] == 0
+    assert meta["version"] == 14 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -424,7 +424,7 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
-        "version": 13,
+        "version": 14,
         "arch": "base",
         "entry_mode": "xband_integral",
         "passed": True,
@@ -817,7 +817,7 @@ def test_exclusion_and_h1_rows(monkeypatch):
     assert {r["dt_days"] for r in report["records"]} == {0, 1}
 
 
-@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9, 10, 11, 12])
+@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9, 10, 11, 12, 13])
 def test_legacy_cannot_load(tmp_path, legacy):
     ck = tmp_path / "old.pt"
     torch.save(
@@ -950,26 +950,32 @@ def test_architectures(tmp_path, monkeypatch):
     gs = by_name(opt)
     assert gs["heads"]["active"] and gs["heads"]["lr"] == 0.0
     assert not gs["entry"]["active"] and gs["entry"]["lr"] == 0.0
-    assert not gs["backbone"]["active"] and gs["backbone"]["lr"] == 0.0
+    assert not gs["backbone_shallow"]["active"] and gs["backbone_shallow"]["lr"] == 0.0
+    assert not gs["backbone_deep"]["active"] and gs["backbone_deep"]["lr"] == 0.0
     runtime.schedule(opt, 249, 4000)
     assert gs["heads"]["lr"] == pytest.approx(2e-4)
-    assert not gs["entry"]["active"] and not gs["backbone"]["active"]
+    assert not gs["entry"]["active"] and not gs["backbone_shallow"]["active"]
     runtime.schedule(opt, 499, 4000)
     assert gs["entry"]["active"] and gs["entry"]["lr"] == pytest.approx(2e-4)
-    assert gs["backbone"]["active"] and gs["backbone"]["lr"] == pytest.approx(
+    assert gs["backbone_shallow"]["active"] and gs["backbone_shallow"]["lr"] == pytest.approx(
+        1e-4 * 249 / 499
+    )
+    assert gs["backbone_deep"]["active"] and gs["backbone_deep"]["lr"] == pytest.approx(
         1e-4 * 249 / 499
     )
     runtime.schedule(opt, 749, 4000)
-    assert gs["backbone"]["lr"] == pytest.approx(1e-4)
+    assert gs["backbone_shallow"]["lr"] == pytest.approx(1e-4)
+    assert gs["backbone_deep"]["lr"] == pytest.approx(1e-4)
     runtime.schedule(opt, 3999, 4000)
     assert all(g["active"] and g["lr"] == pytest.approx(0.0) for g in opt.param_groups)
     base_opt = runtime.optim(Model(False, arch="base"))
     bg = by_name(base_opt)
     runtime.schedule(base_opt, 499, 4000)
     assert bg["entry"]["active"] and bg["entry"]["lr"] == pytest.approx(2e-4)
-    assert not bg["backbone"]["active"]
+    assert not bg["backbone_shallow"]["active"] and not bg["backbone_deep"]["active"]
     runtime.schedule(base_opt, 999, 4000)
-    assert bg["backbone"]["active"] and bg["backbone"]["lr"] == pytest.approx(1e-4)
+    assert bg["backbone_shallow"]["active"] and bg["backbone_shallow"]["lr"] == pytest.approx(1e-4)
+    assert bg["backbone_deep"]["active"] and bg["backbone_deep"]["lr"] == pytest.approx(3e-5)
     assert (
         ev.validation_path(tmp_path / "ema_20.pt", 20).name
         == "ema_20_val_scorecard.json"
@@ -1413,5 +1419,68 @@ def test_audit_patch_entry_fp64_matches_forward_and_fd(mode):
             1,
         )
         torch.testing.assert_close(jac, fd, rtol=2e-5, atol=2e-5)
+
+
+def test_v14_joint_mask_shared_recon_mask_rms_and_conditioned_jepa():
+    # 1. Equal-visibility (~25%) multi-scale spatial + spectral masking across modalities
+    v_opt = view()
+    v_sar = view(radar())
+    v_tir = view(thermal())
+    seen_spatial_only = False
+    seen_joint_drop = False
+    for seed in range(24):
+        q_opt = visible(v_opt, "s2", seed)
+        assert q_opt.any() and not q_opt.all()
+        # Never 0% spatial masking on 224x224 full-grid optical scenes
+        assert not q_opt.any(0).all()
+        # Sealed exact 3-channel guard
+        n_vis_b = int(q_opt.flatten(1).any(1).sum())
+        assert n_vis_b != 3
+        if n_vis_b == 10:
+            seen_spatial_only = True
+        else:
+            seen_joint_drop = True
+        # At least one full 32x32 (C3) cell completely masked
+        vis_c3 = torch.nn.functional.avg_pool2d(q_opt.any(0).float()[None, None], 32)
+        assert (vis_c3 == 0).any()
+        q_tir = visible(v_tir, "tir", seed)
+        assert q_tir.any() and not q_tir.all()
+        frac_tir = float(q_tir.float().mean())
+        assert 0.10 <= frac_tir <= 0.45
+        q_sar = visible(v_sar, "sar", seed)
+        assert q_sar.any() and not q_sar.all()
+    assert seen_spatial_only and seen_joint_drop
+
+    # 2. Unit-RMS mask token and shared dynamic recon kernel
+    net = Model(False, "phys", "base", "xband_integral").eval()
+    mask_rms = float(net.encoder.mask.detach().square().mean().sqrt())
+    assert 0.6 <= mask_rms <= 1.5
+    assert isinstance(net.recon, torch.nn.Linear) and net.recon.out_features == 16 * 257
+
+    # 3. Conditioned self_head reacts to missing-band delta and self_scale does not amplify cross_f
+    views = {"a": v_opt, "b": v_sar}
+    obs = {"a": sensor_row("S2_MSI"), "b": sensor_row("S1_SAR")}
+    d = NS(get=views.get, obs=obs)
+    b = bundle(d, [("a", [("b", 160.0)])], REFERENCES, 73, "cpu", True, True)
+    m1 = net(b, sf=0.5, cf=0.5, self_scale=1.0)
+    m4 = net(b, sf=0.5, cf=0.5, self_scale=4.0)
+    torch.testing.assert_close(m1["self_f"], m4["self_f"])
+    torch.testing.assert_close(m1["cross_f"], m4["cross_f"])
+    torch.testing.assert_close(m4["total"] - m1["total"], 1.5 * m1["self_f"])
+    # Verify calibrate_self_scale performs zero parameter updates and returns bounded j_scale
+    d_cal = NS(
+        m={
+            "train": [f"s{k}" for k in range(runtime.BS)],
+            "by": {f"s{k}": ["a"] for k in range(runtime.BS)},
+            "eligible": {f"s{k}": [] for k in range(runtime.BS)},
+        },
+        obs={"a": sensor_row("S2_MSI")},
+        get=lambda _: v_opt,
+    )
+    ver_before = [p._version for p in net.parameters()]
+    cal = runtime.calibrate_self_scale(net, d_cal, REFERENCES, set(), step=500, n_batches=1)
+    assert ver_before == [p._version for p in net.parameters()]
+    assert 0.1 <= cal["j_scale"] <= 10.0 and cal["batches"] == 1
+
 
 

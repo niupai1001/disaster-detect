@@ -404,7 +404,8 @@ class Encoder(nn.Module):
         wide = arch == "scratch_wide"
         self.widths = (256, 512, 1024, 1024) if wide else BASE_WIDTHS
         self.entry = Entry(input_mode, self.widths[0], entry_mode)
-        self.mask = nn.Parameter(torch.randn(self.widths[0]) * 0.02)
+        # Match visible token RMS (~1.0 after LayerNorm) to avoid residual scale mismatch under heavy masking.
+        self.mask = nn.Parameter(torch.randn(self.widths[0]))
         if wide:
             self.layers = nn.Sequential(
                 *(
@@ -552,6 +553,21 @@ class Response(nn.Module):
         return y, q
 
 
+class SelfLatentHead(nn.Module):
+    """Predict full-observation teacher latents conditioned on missing observation descriptor delta."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.norm = nn.LayerNorm(width)
+        self.predict = nn.Sequential(
+            nn.Linear(width + 128, width), nn.GELU(), nn.Linear(width, width)
+        )
+
+    def forward(self, src, delta):
+        cond = delta[:, None].expand(-1, src.size(1), -1)
+        return self.predict(torch.cat((self.norm(src), cond), -1))
+
+
 class CrossLatentHead(nn.Module):
     """Predict the teacher's actual target, not equality between observations."""
 
@@ -612,11 +628,9 @@ class Model(nn.Module):
         self.readout = PhysicalReadout(widths)
         self.response = Response(input_mode, widths)
         object.__setattr__(self.response, "operator", self.encoder.entry.operator)
-        self.recon = nn.ModuleList(nn.Linear(128, 16 * 257) for _ in range(2))
-        self.self_head = nn.ModuleList(
-            nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d), nn.GELU(), nn.Linear(d, d))
-            for d in widths[2:]
-        )
+        # Shared dynamic reconstruction kernel across fine and deep scales (aligned with Stage 73B).
+        self.recon = nn.Linear(128, 16 * 257)
+        self.self_head = nn.ModuleList(SelfLatentHead(d) for d in widths[2:])
         self.cross_latent = nn.ModuleList(CrossLatentHead(d) for d in widths[2:])
 
     def train(self, mode=True):
@@ -683,7 +697,9 @@ class Model(nn.Module):
         count = sum_by(torch.ones_like(per), lat.src, bs)
         return (sum_by(per, lat.src, bs) / count.clamp_min(1)).mean()
 
-    def forward(self, b, sf=1.0, cf=1.0, accel: GraphAccel | None = None):
+    def forward(
+        self, b, sf=1.0, cf=1.0, accel: GraphAccel | None = None, self_scale=1.0
+    ):
         if accel is not None:
             h_tok, desc = self.encoder.tokens(b)
             levels = accel.student_backbone(h_tok, self.encoder.condition(b, desc))
@@ -693,16 +709,14 @@ class Model(nn.Module):
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=b.x.is_cuda):
                 features = self.readout(levels)
         with torch.autocast("cuda", dtype=torch.bfloat16, enabled=b.x.is_cuda):
-            preds = []
             nb = desc.size(1)
-            for proj, x in zip(self.recon, features):
-                k = proj(desc).unflatten(-1, (16, 257))
-                w = k[..., :256].flatten(1, 2).transpose(1, 2)
-                y = (
-                    torch.bmm(x, w).view(len(x), x.size(1), nb, 16)
-                    + k[..., 256][:, None]
-                )
-                preds.append(y.float())
+            k = self.recon(desc * 0.125).unflatten(-1, (16, 257))
+            w = k[..., :256].flatten(1, 2).transpose(1, 2)
+            bias = k[..., 256][:, None]
+            preds = [
+                (torch.bmm(x, w).view(len(x), x.size(1), nb, 16) + bias).float()
+                for x in features
+            ]
         hidden = b.qa & ~b.vis
         cal = [v[:, None, :, None] for v in b.scale.unbind(-1)]
         raw = b.x.masked_fill(~hidden, 0)
@@ -734,16 +748,32 @@ class Model(nn.Module):
                     )
                 else:
                     teacher = self.teacher(b, True)[0]
-            support = hidden.any(2).float().mean(-1).view(-1, 1, 56, 56)
+            full_b = b.qa.any((1, 3)).float()
+            vis_b = b.vis.any((1, 3)).float()
+            d_full = (desc * full_b[..., None]).sum(1) / full_b.sum(
+                1, keepdim=True
+            ).clamp_min(1.0)
+            d_vis = (desc * vis_b[..., None]).sum(1) / vis_b.sum(
+                1, keepdim=True
+            ).clamp_min(1.0)
+            delta_d = (d_full - d_vis) * 0.125
+            has_drop = (full_b > vis_b).any(1)
+            full56 = b.qa.any(2).float().mean(-1).view(-1, 1, 56, 56)
+            vis56 = b.vis.any(2).float().mean(-1).view(-1, 1, 56, 56)
             terms = []
             for lv, head in enumerate(self.self_head, 2):
                 z = F.layer_norm(teacher[lv], (teacher[lv].size(-1),))
-                err = F.smooth_l1_loss(head(levels[lv]), z, reduction="none").mean(-1)
-                terms.append(average(err, F.avg_pool2d(support, 2**lv).flatten(1), 1))
+                err = F.smooth_l1_loss(
+                    head(levels[lv], delta_d), z, reduction="none"
+                ).mean(-1)
+                full_sup = F.avg_pool2d(full56, 2**lv).flatten(1)
+                vis_sup = F.avg_pool2d(vis56, 2**lv).flatten(1)
+                w_sup = full_sup * ((vis_sup == 0) | has_drop[:, None]).float()
+                terms.append(average(err, w_sup, 1))
             losses["self_f"] = reduce_sources(
                 *average(*(torch.stack(k, 1) for k in zip(*terms)), 1)
             )
-            total = total + sf * losses["self_f"]
+            total = total + (sf * self_scale) * losses["self_f"]
         if cf and b.cross is not None:
             t = b.cross
             pred, _ = self.response(

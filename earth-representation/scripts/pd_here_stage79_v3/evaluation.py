@@ -29,7 +29,7 @@ def contract(arch="base", entry_mode="xband_integral"):
         scratch_init="swin_trunc_ls0.1",
         arch=arch,
         entry_mode=entry_mode,
-        version=13,
+        version=14,
         scale="pi/8",
         gain=[1, 0.25, 0.25],
         units=REFERENCES,
@@ -52,7 +52,7 @@ def export_encoder(enc, path, stats, step=0):
     torch.save(
         {
             "format": "pd_here_stage79_joint",
-            "version": 13,
+            "version": 14,
             "arch": enc.arch,
             "contract": contract(enc.arch, enc.entry_mode),
             "entry_mode": enc.entry_mode,
@@ -73,7 +73,7 @@ def load_encoder(path, device="cuda", *, for_inference=False):
     ck = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     if (
         ck.get("format") != "pd_here_stage79_joint"
-        or ck.get("version") != 13
+        or ck.get("version") != 14
         or ck.get("contract") != contract(ck.get("arch"), ck.get("entry_mode"))
         or ck.get("stats") != REFERENCES
     ):
@@ -714,7 +714,7 @@ def validation_only(ck, probe):
     if adapter.meta["step"] < 0 or any(
         p.requires_grad for p in adapter.enc.parameters()
     ):
-        raise ValueError("Expected frozen v13 encoder")
+        raise ValueError("Expected frozen v14 encoder")
     from .descriptors import layout_counts, audit_processing
     from .data import read
 
