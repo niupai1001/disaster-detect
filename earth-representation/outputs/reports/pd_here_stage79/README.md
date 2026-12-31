@@ -1,13 +1,18 @@
-# PD-HERE Stage 79 实现、结果与审查归档（v2 / v2.1 / v3 / Joint v6–v12）
+# PD-HERE Stage 79 实现、结果与审查归档（v2 / v2.1 / v3 / Joint v6–v14）
 
-本目录归档 Stage 79 阶段（含早期 Stage 79 v2/v2.1 3K/4K 对比、Stage 79 v3 审查归档，以及重构后的 **Stage 79 Joint v6–v12** 完整源码、官方重建光谱曲线、第 0 步与短程训练实测 JSON 证据）。所有大体积 `.pt` 权重与本地训练缓存仅保存在本地，不随仓库推送。
+本目录归档 Stage 79 阶段（含早期 Stage 79 v2/v2.1 3K/4K 对比、Stage 79 v3 审查归档，以及重构后的 **Stage 79 Joint v6–v14** 完整源码、官方重建光谱曲线、第 0 步与短程训练实测 JSON 证据）。所有大体积 `.pt` 权重与本地训练缓存仅保存在本地，不随仓库推送。
 
-> **当前状态（Joint v11–v12）**：
-> - **v11（`single` vs `dual`，4,000 步完整跑完）**：`v11_single` 五任务验证均值升至 **`57.34%`**（S1 `48.86` / NAIP `53.83` / S2 `73.47` / MADOS `48.59` / HLS `61.94`），`v11_dual` 为 `56.21%`（S1 `45.54` / NAIP `55.06` / S2 `74.33` / MADOS `48.59` / HLS `57.54`），但 MADOS / HLS 仍落后无 RGB 历史强模型 `Stage 68`（`62.88 / 73.68`）与 `Stage 73B`（`66.11 / 71.84`）。
-> - **v12（`XBandEntry`，58 项单测与 13/13 Gate 0 全通）**：物理距离引导跨波段注意力 + 8 槽连续物理岭回归聚合将 MADOS 入口 `tok` 层暗水 NDWI 线性 $R^2$ 从 `V11` 的 `0.045` 恢复至 **`0.962`**；训练在第 1,950 步触发高余弦退化保护中止（均值 `54.01%`：S1 `48.89` / NAIP `51.24` / S2 `71.68` / MADOS `45.74` / HLS `52.50`）。
-> - **跨代逐层（C0–C3）与 Swin 权重漂移诊断 + Codex 联合复核结论**：实测证明无 RGB 历史强模型 `Stage 68` / `Stage 73B` 在第 0 步均显著弱于 `V11/V12`（HLS `46.88 / 53.18`、MADOS `38.87 / 41.85`），其 +19~+27 分收益来自以 `1e-4` 主干学习率让 Swin 四阶段演化 `4.1%–8.5%`；而 `V11/V12` 沿用了 `Stage 76` 保守 `1e-5` 主干学习率（漂移仅 `0.4%–0.7%` / `0.07%–0.16%`）。下一轮暂停改入口，保留 `XBandEntry`，待确认后从同一第 1,250 步前缀启动 `1e-5` vs `1e-4` 主干学习率 8,000 步单变量对照。
+> **当前状态（Joint v13–v14）**：
+> - **v13（移除 8 槽岭回归，统一 `1e-4` 主干峰值，`xband_integral` vs `single`）**：双臂 13/13 Gate 0 全通，但分别在第 1,050 / 1,350 步触发深层塌缩中止（熔断 EMA 均值 `53.63% / 54.79%`）；16 组反事实与 2,000 步验证运行（`q1 57.31%` / `q2 57.32%`）+ Codex 联合复核定位了四项 Stage 73B 机制缺口。
+> - **v14（补齐等可见率多尺度空谱掩蔽 + 条件化 `SelfLatentHead` 与 `L2[-1]` 梯度校准 + 单位 RMS `mask` 与共享动态重建核 + 浅深分层学习率，无塌缩跑满 4,000 步）**：
+>   - **`v14 single`（4K）**：五任务均值升至 **`59.48%`**（较第 0 步 `+4.62`，为 Stage 76 以来最高），S1 `49.53` / NAIP `55.87` / S2 `73.86`（2K `75.00`） / **MADOS `58.53`（`+12.03`）** / HLS `59.62`；HLS 跨层冗余 $R^2(\mathrm{C0+C1}\to\mathrm{C2})$ 从 `q2` 的 `0.697` 降至 **`0.318`**，深层边际增益 **`+8.99 pp`**。
+>   - **`v14 xband_integral`（4K）**：五任务均值 **`58.03%`**（`+4.02`），**S1 `55.99`（`+13.92`）** 领先 `single` `+6.46`，但 MADOS `48.54` 落后 `-9.99`（浅层有效秩被压缩）且步时/显存约 `2×`。
+>   - **待决问题**：HLS 在两臂上仍较第 0 步跌 `-3.67 / -3.71`（未达预设 `≥62%`），暂不自动续训至 8,000 步，待先做 HLS 只读归因或确认续训。
 
 ## 核心文档与证据索引
+- **Stage 79 Joint v13–v14 塌缩归因、机制重构与 4,000 步双臂实测报告**：[`docs/PD_HERE_Stage79/STAGE79_JOINT_V13_V14_REPORT.md`](../../../docs/PD_HERE_Stage79/STAGE79_JOINT_V13_V14_REPORT.md)
+- **Joint v14 结构化实测归档（双臂 Gate 0 + 2K/4K 验证与诊断 + `history.json` + HLS/MADOS 跨层诊断）**：[`joint_v14/`](joint_v14/) · [`joint_v14/s79joint_v14_single_llrd_4k/`](joint_v14/s79joint_v14_single_llrd_4k/) · [`joint_v14/s79joint_v14_xband_int_llrd_4k/`](joint_v14/s79joint_v14_xband_int_llrd_4k/) · [`joint_v14/hls_mados_diagnostics.json`](joint_v14/hls_mados_diagnostics.json)
+- **Joint v13 结构化实测归档（双臂 Gate 0 + 500/熔断验证与历史 + `q1`/`q2` 2K 机制验证）**：[`joint_v13/`](joint_v13/) · [`joint_v13/s79joint_v13_single_1e4_8k/`](joint_v13/s79joint_v13_single_1e4_8k/) · [`joint_v13/s79joint_v13_xband_int_1e4_8k/`](joint_v13/s79joint_v13_xband_int_1e4_8k/) · [`joint_v13/proof_runs/`](joint_v13/proof_runs/)
 - **Stage 79 Joint v11–v12 实测复盘、跨代逐层诊断与 Codex 联合讨论报告**：[`docs/PD_HERE_Stage79/STAGE79_JOINT_V11_V12_REPORT.md`](../../../docs/PD_HERE_Stage79/STAGE79_JOINT_V11_V12_REPORT.md)
 - **Joint v12 结构化实测归档（第 0 步门禁 + 1,250 / 1,950 步验证 + 跨代逐层与漂移 JSON）**：[`joint_v12/`](joint_v12/) · [`joint_v12/s79joint_ep00_base_xband_phys_73/`](joint_v12/s79joint_ep00_base_xband_phys_73/) · [`joint_v12/s79joint_v12_xband_pj4k/`](joint_v12/s79joint_v12_xband_pj4k/) · [`joint_v12/cross_generation_per_level_and_drift.json`](joint_v12/cross_generation_per_level_and_drift.json)
 - **Joint v11 结构化实测归档（第 0 步门禁 + 4,000 步 `single` / `dual` 对照）**：[`joint_v11/`](joint_v11/) · [`joint_v11/delivery_report.json`](joint_v11/delivery_report.json) · [`joint_v11/s79joint_v11_single_pj4k/`](joint_v11/s79joint_v11_single_pj4k/) · [`joint_v11/s79joint_v11_dual_pj4k/`](joint_v11/s79joint_v11_dual_pj4k/)
