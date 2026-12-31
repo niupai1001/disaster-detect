@@ -1,28 +1,30 @@
 """One row per student source, arbitrarily many target-band groups (+ optional Cross-JEPA support)."""
 
+import random
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
-from types import SimpleNamespace as NS
 from dataclasses import replace
-import random
+from types import SimpleNamespace as NS
+
 import torch
 import torch.nn.functional as F
+
 from .data import (
-    visible,
-    params,
-    params_both,
-    pack_one,
-    matched,
-    Support,
-    read,
+    DEST,
     OUT,
+    REFERENCES,
+    matched,
+    pack_one,
+    params,
+    read,
     sha,
+    visible,
 )
+from .geometry import eligible, latent
 from .physics import physical
-from .geometry import latent, eligible
 
 
-def scene(views, masks, metadata, stats, device):
+def scene(views, masks, metadata, stats, device, *, identity=False):
     width = max(len(v.bands) for v in views)
     xs = []
     qs = []
@@ -43,14 +45,14 @@ def scene(views, masks, metadata, stats, device):
         qs.append(b)
         vs.append(c)
         sc = params(v, q, stats)
-        cs.append(sc + [[0.0, 1.0, 1.0, 1.0]] * pad)
+        cs.append(sc + [[0.0, 1.0, 0.0]] * pad)
 
     return NS(
         x=torch.cat(xs).to(device),
         qa=torch.cat(qs).to(device),
         vis=torch.cat(vs).to(device),
         scale=torch.tensor(cs, dtype=torch.float32, device=device),
-        raw=physical(views, metadata, device),
+        raw=physical(views, metadata, device, identity=identity),
     )
 
 
@@ -93,7 +95,8 @@ def bundle(d, rows, stats, seed=0, device="cuda", cross=True, cross_latent=False
     ids = [r[0] for r in rows]
     views = [d.get(i) for i in ids]
     masks = [visible(v, i, seed) for v, i in zip(views, ids)]
-    b = scene(views, masks, [d.obs[i] for i in ids], stats, device)
+    identity = getattr(d, "use_ids", False)
+    b = scene(views, masks, [d.obs[i] for i in ids], stats, device, identity=identity)
     b.ids = ids
     b.cross = None
     b.matched = set()
@@ -126,6 +129,8 @@ def bundle(d, rows, stats, seed=0, device="cuda", cross=True, cross_latent=False
                 maps = list(latent(views[i], v, masks[i]))
                 if any(len(row[0]) for row in maps):
                     latent_rows.append((i, dest, v, maps))
+            if v.unit == "dn":
+                continue  # no reference in physical units
             for j, c, y in matched(views[i], v, masks[i], g):
                 b.matched.add((a, dest))
                 if v_scales is None:
@@ -180,6 +185,7 @@ def bundle(d, rows, stats, seed=0, device="cuda", cross=True, cross_latent=False
                 [d.obs[r[1]] for r in latent_rows],
                 stats,
                 device,
+                identity=identity,
             ),
             maps=maps,
             src=torch.tensor([r[0] for r in latent_rows], device=device),
@@ -197,7 +203,7 @@ def bundle(d, rows, stats, seed=0, device="cuda", cross=True, cross_latent=False
             y=cat(values),
             count=offset,
             scale=torch.tensor(scales, dtype=torch.float32, device=device),
-            raw=physical(targets, metadata, device),
+            raw=physical(targets, metadata, device, identity=identity),
             mapping=[tuple(cat(parts) for parts in zip(*m)) for m in mappings],
         )
     return b
@@ -251,13 +257,10 @@ def prefetch_batches(
 
 
 def frozen():
-    from .data import DEST
-
-    f = read(DEST / "stats_v3.json")
-    assert f["base"] == sha(OUT / "stats.json")
-    assert f["manifest"] == sha(OUT / "manifest.json") and not f["empty_sites"]
-    assert all("empty support" in v for v in f["failures"].values())
-    return f["stats"], set(f["failures"])
+    f = read(DEST / "availability.json")
+    if f["manifest"] != sha(OUT / "manifest.json"):
+        raise ValueError("Availability check belongs to another split")
+    return REFERENCES, set(f["empty"])
 
 
 def allrows(d, bad, epoch=None):

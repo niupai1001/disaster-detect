@@ -1,6 +1,25 @@
 # PD-HERE 实验结果
 
-> **最新实验与审查结果（Stage 79 v2 / v2.1 / v3）**：Stage 79 v3 第 0 步 / 第 1,250 步评测卡、跨源线性探针与原始波段基线、只读控制诊断，以及 Stage 79 v2/v2.1 全部 3K/4K 对照结果见 [`PD_HERE_Stage79/STAGE79_V3_AUDIT_AND_CRITIQUE.md`](PD_HERE_Stage79/STAGE79_V3_AUDIT_AND_CRITIQUE.md) 与归档目录 [`../outputs/reports/pd_here_stage79/`](../outputs/reports/pd_here_stage79/)。
+## 联合观测描述重构的结果状态
+
+当前没有新方法的真实数据成绩。原 V3 的第 0 步及 1,250 步结果、临时正交核诊断和历史预训练模型分别保留。合成输入、无权重的 Swin 前后向测试和诊断工具自测都不能作为模型效果证据。
+
+预检使用 32 个不同的训练区域，按登记次序将前 16 个用于拟合，后 16 个用于检验。入口、C0、C1 和 C2 各自拟合近红外减红光、近红外减短波红外 2 的线性读出。只使用共同有效率至少 80% 的单元。特征中心和尺度只从拟合区确定。按检验区整区重采样 2,000 次，记录合并单元的 $R^2$ 及第 2.5 百分位。每层两项下界都须大于零，且每景描述子平均非对角余弦小于 0.99。该区间仅检查固定拟合下的稳定性，不替代独立区域、重复训练与多重检验。
+
+正式预训练前还要检查跨输入的有效秩、常量输入敏感性、通道置换、空掩膜、梯度和 CUDA Graph 一致性。五项冻结评测按原划分和三个探针种子 73、173、273 各运行 40 轮，仅使用验证集打分。为防止严重退化，暂定各任务达到历史 V2 Swin 第 0 步验证均值的 80%。这是工程放行线，不能解释为显著性或新方法优于基线。
+
+| 验证任务 | 参照均值（%） | 暂定下限（%） |
+| --- | ---: | ---: |
+| Sen1Floods11 S1 | 51.32 | 41.056 |
+| Chesapeake NAIP | 58.31 | 46.648 |
+| Sen1Floods11 S2 | 50.58 | 40.464 |
+| MADOS | 50.62 | 40.496 |
+| HLS | 55.41 | 44.328 |
+
+参照来自 [历史 V2 Swin 评测卡](../outputs/reports/pd_here_stage79/scorecards/s79v2_swin_ep00_scorecard.md)。新的预检会独立保存各任务验证均值、每个种子的结果和导出文件校验值。若只是观测值预测改善而冻结表征没有改善，只能支持对条件响应预测的改进。正式比较还应在相同的工作网格描述下复测参照。
+
+
+> **历史实验与审查结果（Stage 79 v2 / v2.1 / v3）**：Stage 79 v3 第 0 步 / 第 1,250 步评测卡、跨源线性探针与原始波段基线、只读控制诊断，以及 Stage 79 v2/v2.1 全部 3K/4K 对照结果见 [`PD_HERE_Stage79/STAGE79_V3_AUDIT_AND_CRITIQUE.md`](PD_HERE_Stage79/STAGE79_V3_AUDIT_AND_CRITIQUE.md) 与归档目录 [`../outputs/reports/pd_here_stage79/`](../outputs/reports/pd_here_stage79/)。
 
 > **最新实验结果（Stage 78 与 Stage 76 P1A）**：Stage 78 5K/16 轮完整评测卡（原始与标准化）、配对集群 Bootstrap 检验、H1 物理单位跨观测审计、独立交叉审查及 Stage 76 P1A（`huber_unc`）最新对照结果见 [`PD_HERE_Stage78_Bilinear_Entry/DESIGN_AND_RESULTS.md`](PD_HERE_Stage78_Bilinear_Entry/DESIGN_AND_RESULTS.md) 与归档目录 [`../outputs/reports/pd_here_stage78/`](../outputs/reports/pd_here_stage78/)。下方保留历史阶段结果。
 

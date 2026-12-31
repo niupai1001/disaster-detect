@@ -1,49 +1,58 @@
 """Held-out physical errors, geographic frozen linear probes and Scorecard ABI."""
 
 from collections import defaultdict
-from pathlib import Path
-import math
+from dataclasses import replace
+
 import numpy as np
 import torch
-from torch.nn import functional as F
 from pd_here_stage68.data import View
-from pd_here_vnext.data import pack
 from pd_here_stage72.batch import _is_exact_rgb, _wavelength_um
+from pd_here_vnext.data import pack
+from torch.nn import functional as F
+
 from .batch import bundle, frozen, physical
-from .data import DEST, lookup, root_lookup, robust, matched, OUT, sha, transform
-from .model import Encoder, means
-from .geometry import protected, days, stratum, Inputs, eligible
-from dataclasses import replace
+from .data import DEST, OUT, REFERENCES, matched, params, sha
+from .geometry import days, protected, stratum
+from .model import Encoder
 
 
 def export_encoder(enc, path, stats, step=0):
     assert stats == frozen()[0]
     tmp = path.with_suffix(".tmp")
     torch.save(
-        dict(
-            format="pd_here_stage79_v3",
-            version=4,
-            input_mode=getattr(enc, "input_mode", "dual"),
-            backbone=getattr(enc, "backbone", "swin_base"),
-            step=step,
-            stats=stats,
-            manifest=sha(OUT / "manifest.json"),
-            stats_sha=sha(DEST / "stats_v3.json"),
-            encoder=enc.state_dict(),
-        ),
+        {
+            "format": "pd_here_stage79_joint",
+            "version": 5,
+            "input_mode": getattr(enc, "input_mode", "dual"),
+            "backbone": getattr(enc, "backbone", "swin_base"),
+            "step": step,
+            "stats": stats,
+            "manifest": sha(OUT / "manifest.json"),
+            "registration_sha": sha(DEST / "census.json"),
+            "encoder": enc.state_dict(),
+        },
         tmp,
     )
     tmp.replace(path)
 
 
-def load_encoder(path, device="cuda"):
+def load_encoder(path, device="cuda", *, for_inference=False):
     ck = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
-    assert ck["format"] == "pd_here_stage79_v3" and ck["version"] == 4
-    assert (
+    if (
+        ck.get("format") != "pd_here_stage79_joint"
+        or ck.get("version") != 5
+        or ck.get("stats") != REFERENCES
+    ):
+        raise ValueError("Incompatible joint encoder or measurement units")
+    if for_inference:
+        if ck["input_mode"] != "phys":
+            raise ValueError("The ID ablation requires its original registration table")
+    elif not (
         ck["manifest"] == sha(OUT / "manifest.json")
-        and ck["stats_sha"] == sha(DEST / "stats_v3.json")
+        and ck["registration_sha"] == sha(DEST / "census.json")
         and ck["stats"] == frozen()[0]
-    )
+    ):
+        raise ValueError("Evaluation requires the original manifest and registration")
     input_mode = ck.get("input_mode", "single")
     backbone = ck.get("backbone", "swin_base")
     with torch.random.fork_rng(devices=[]):
@@ -63,9 +72,10 @@ class ScoreAdapter:
         self._is_legacy_encode = False
         self.supports_multimodal = True
         self.spec = ev_module.ea.bench.sen12_specs()
+        self.layout_cache = {}
 
     @torch.no_grad()
-    def encode(self, x_nchw, bands, dx, dy, qa_nchw=None):
+    def encode(self, x_nchw, bands, dx, dy, qa_nchw=None, *, grid=None):
         from types import SimpleNamespace
 
         bands = self.ref._wrap_optical(
@@ -85,27 +95,29 @@ class ScoreAdapter:
         x = F.pad(x.masked_fill(~q, 0), pad)
         q = F.pad(q, pad)
         stats = self.meta["stats"]
-        scale = []
-        lin_scale = []
-        for ix in range(len(x)):
-            if bands[0].quantity == "dn":
-                v = x[ix][q[ix]].cpu().numpy()
-                c, s = robust(v) if len(v) else (0.0, 1.0)
-                s = max(s, 1.0)
-                scale.append([[c, s, 1.0, 1.0]] * len(bands))
-                lin_scale.append([[c, s]] * len(bands))
-            else:
-                scale.append([lookup(stats, b) for b in bands])
-                lin_scale.append([root_lookup(stats, b) for b in bands])
-        v = View(
-            x[0], q[0], bands, (float(dx), float(dy)), max(float(dx), float(dy)), None
-        )
-        raw = physical([v] * len(x), [{}] * len(x), x.device)
+        grid = grid or (float(dx), float(dy))
+        views = [
+            View(
+                x[i],
+                q[i],
+                bands,
+                grid,
+                max(float(dx), float(dy)),
+                None,
+            )
+            for i in range(len(x))
+        ]
+        scale = [params(v, v.q, stats) for v in views]
+        key = (tuple(bands), float(dx), float(dy), grid)
+        if key not in self.layout_cache:
+            self.layout_cache[key] = physical(
+                views[:1], [{}], x.device, identity=self.enc.input_mode == "id"
+            )
+        raw = tuple(t.expand(len(x), *t.shape[1:]) for t in self.layout_cache[key])
         b = SimpleNamespace(
             x=pack(x),
             qa=pack(q),
             scale=torch.tensor(scale, dtype=torch.float32, device=x.device),
-            lin_scale=torch.tensor(lin_scale, dtype=torch.float32, device=x.device),
             raw=raw,
         )
         return self.enc(b, full=True)[0]
@@ -125,14 +137,14 @@ def regression(y, p, w):
     dp = p - w @ p
     v = w @ dy.square()
     z = w @ dp.square()
-    return dict(
-        mae=float(w @ (y - p).abs()),
-        within_mae=float(w @ (dy - dp).abs()),
-        zero_mae=float(w @ dy.abs()),
-        r=float((w @ (dy * dp)) / (v * z).sqrt()) if min(v, z) > 1e-15 else None,
-        r2=float(1 - w @ (y - p).square() / v) if v > 1e-15 else None,
-        within_r2=float(1 - w @ (dy - dp).square() / v) if v > 1e-15 else None,
-    )
+    return {
+        "mae": float(w @ (y - p).abs()),
+        "within_mae": float(w @ (dy - dp).abs()),
+        "zero_mae": float(w @ dy.abs()),
+        "r": float((w @ (dy * dp)) / (v * z).sqrt()) if min(v, z) > 1e-15 else None,
+        "r2": float(1 - w @ (y - p).square() / v) if v > 1e-15 else None,
+        "within_r2": float(1 - w @ (dy - dp).square() / v) if v > 1e-15 else None,
+    }
 
 
 def summarize(rows):
@@ -215,14 +227,14 @@ def h1(d, net, stats, include_seen=True, limit=None):
     totals = defaultdict(int)
     for a, y in passed:
         totals[d.obs[a]["payload"] + "->" + d.obs[y]["payload"]] += 1
-    return dict(
-        batches=n,
-        by_observation=metrics,
-        effective=dict(totals),
-        strata=strata,
-        missing=miss,
-        metrics={k: summarize(v) for k, v in metrics.items()},
-    )
+    return {
+        "batches": n,
+        "by_observation": metrics,
+        "effective": dict(totals),
+        "strata": strata,
+        "missing": miss,
+        "metrics": {k: summarize(v) for k, v in metrics.items()},
+    }
 
 
 def probe_rows(d, split):
@@ -361,7 +373,7 @@ def linear(rows, test, col):
     k_folds = min(4, len(sites))
     if k_folds >= 2:
         folds = [
-            set(s for idx, s in enumerate(sites) if idx % k_folds == f)
+            {s for idx, s in enumerate(sites) if idx % k_folds == f}
             for f in range(k_folds)
         ]
         best_alpha = RIDGE_ALPHAS[0]
@@ -434,14 +446,14 @@ def probe(d, enc, stats, limit=None):
                     [centered(r, False) for r in rows],
                     col,
                 )
-                result[k][split][name] = dict(
-                    absolute=linear(v, rows, col),
-                    local={
+                result[k][split][name] = {
+                    "absolute": linear(v, rows, col),
+                    "local": {
                         key: local[key]
                         for key in ("alpha", "within_mae", "zero_mae", "r", "within_r2")
                     },
-                )
-    return dict(fit_sources=n, test_sources=m, metrics=result)
+                }
+    return {"fit_sources": n, "test_sources": m, "metrics": result}
 
 
 @torch.no_grad()
@@ -478,7 +490,9 @@ def temporal_delta(d, net, stats, limit=None):
 
                 g = max(edges[a, y], edges[a, z])
                 b = bundle(
-                    SimpleNamespace(get=views.get, obs=d.obs),
+                    SimpleNamespace(
+                        get=views.get, obs=d.obs, use_ids=getattr(d, "use_ids", False)
+                    ),
                     [(a, [(y, g), (z, g)])],
                     stats,
                     None,
@@ -519,3 +533,104 @@ def temporal_delta(d, net, stats, limit=None):
         if limit and sum(map(len, out.values())) >= limit * 2:
             break
     return {k: summarize(v) for k, v in out.items()}
+
+
+def extract_scorecard(encode, images, bands, dx, dy, batch_size=32, qa=None):
+    # The official extractor resizes the full field of view to 224 pixels.
+    # Pass BOTH the original pitch and the resulting sampling interval.
+    from eo_scorecard.readout import extract_pyramid_native
+
+    grid = (float(dx) * images.shape[-1] / 224, float(dy) * images.shape[-2] / 224)
+
+    def encode_grid(x, layout, sx, sy, mask):
+        return encode(x, layout, sx, sy, mask, grid=grid)
+
+    return extract_pyramid_native(
+        encode_grid, images, bands, dx, dy, batch_size=batch_size, qa=qa
+    )
+
+
+def validation_only(ck, probe):
+    # Same frozen dataset readers and multi-scale readout as the full Scorecard.
+    # Do not extract test features or compute test metrics while selecting an entry.
+    import sys
+    from unittest.mock import patch
+
+    import eval_eo_scorecard as card
+
+    from .data import save
+    from .runtime import PROBE_SEEDS, REFERENCE_VAL
+
+    with patch.object(
+        sys,
+        "argv",
+        [
+            "eval_pd_here_stage68.py",
+            "--arm",
+            "paired_phys",
+            "--gpu",
+            "0",
+            "--dry-check",
+        ],
+    ):
+        import eval_pd_here_stage68 as ev
+    ev.args.dry_check = ev.s65_eval.args.dry_check = False
+    ev.s65_eval.data = ev.data
+    import eval_pd_here_stage74 as ref
+
+    adapter = ScoreAdapter(ck, "stage79_v3", ref, ev)
+    if adapter.meta["step"] != 0 or any(
+        p.requires_grad for p in adapter.enc.parameters()
+    ):
+        raise ValueError("Gate 0 requires a frozen step-zero export")
+    report = {
+        "name": ck.parent.name,
+        "adapter": "stage79_v3",
+        "sha256": sha(ck),
+        "seeds": PROBE_SEEDS,
+        "split": "val",
+        "epochs": 40,
+        "tasks": {},
+    }
+    for task in REFERENCE_VAL:
+        if task == "sen1floods11_s1":
+            ds = card.load_sen1floods11_s1()
+        elif task == "chesapeake_naip":
+            ds = card.load_chesapeake_naip()
+        else:
+            ds = card.load_pangaea_official(task, ev.pt)
+        if ds["status"] != "READY":
+            raise FileNotFoundError(str(ds))
+        splits = ds["splits"]
+        splits.pop("test", None)
+        tr, va = splits["train"], splits["val"]
+        feats = [
+            extract_scorecard(
+                adapter.encode,
+                part.pop("x"),
+                ds["bands"],
+                ds["dx"],
+                ds["dy"],
+                qa=part.pop("qa", None),
+            )
+            for part in (tr, va)
+        ]
+        result = probe(
+            feats[0],
+            tr["mask"],
+            feats[1],
+            va["mask"],
+            None,
+            None,
+            va["units"],
+            [],
+            num_classes=ds["num_classes"],
+            ignore_index=ds["ignore_index"],
+            metric_kind=ds["metric_kind"],
+            seeds=PROBE_SEEDS,
+            epochs=40,
+        )
+        report["tasks"][task] = {"status": "OK", **result}
+        save(ck.parent / "scorecard.json", report)
+        print(task, result["val_mean"], flush=True)
+        del ds, splits, feats, tr, va

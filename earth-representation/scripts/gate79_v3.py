@@ -1,21 +1,41 @@
-import os, sys, ssl, asyncio
+"""Stage 79 joint descriptor. Census, then immutable step-zero checks."""
+
+import argparse
+import os
+import sys
 from pathlib import Path
 
-sys.path.append(str(Path(__file__).resolve().parents[1] / "src"))
-os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
-import torch
-
-torch.set_num_threads(1)
 if __name__ == "__main__":
-    if sys.argv[1:] == ["stats"]:
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "src"))
+    os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+    import torch
+
+    torch.set_num_threads(1)
+    if not __debug__:
+        raise RuntimeError("Dataset verification requires Python without -O")
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "command",
+        nargs="?",
+        choices=("environment", "stats", "census", "check"),
+        default="check",
+    )
+    parser.add_argument("--desc-mode", choices=("phys", "id"), default="phys")
+    parser.add_argument("--seed", type=int, default=73)
+    opts = parser.parse_args()
+    if opts.command == "environment":
+        from pd_here_stage79_v3.gate import inspect_environment
+
+        sys.exit(0 if inspect_environment() else 2)
+    if opts.command in ("stats", "census"):
         from pd_here_stage79_v3.statistics79 import collect
 
         collect()
-    elif sys.argv[1:] == ["census"]:
-        from pd_here_stage79_v3.census import census
+        if opts.command == "census":
+            from pd_here_stage79_v3.census import census
 
-        census()
+            census()
     else:
         from pd_here_stage79_v3.gate import check
 
-        check()
+        check(opts.desc_mode, opts.seed)

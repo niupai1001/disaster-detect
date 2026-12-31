@@ -1,8 +1,10 @@
 """Standalone entry: scorecard via official adapter API, or H1/probe for a run."""
 
-import gc, sys, os, ssl, asyncio, time
+import gc
+import os
+import sys
+import time
 from pathlib import Path
-from types import SimpleNamespace
 
 if __name__ == "__main__":
     mode = sys.argv.pop(1)
@@ -20,96 +22,11 @@ if __name__ == "__main__":
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     sys.path.append(str(Path(__file__).resolve().parents[1] / "src"))
     import torch
-    from torch.nn import functional as F
-    from pd_here_stage68.data import View
-    from pd_here_vnext.data import pack
-    from pd_here_stage72.batch import _is_exact_rgb, _wavelength_um
     from pd_here_stage79_v3 import evaluation as ev
-    from pd_here_stage79_v3.batch import physical
-    from pd_here_stage79_v3.data import Inputs, save, OUT, lookup, root_lookup, robust
+    from pd_here_stage79_v3.data import Inputs, save
+    from torch.nn import functional as F
 
     torch.set_num_threads(1)
-
-    class FastScoreAdapter(ev.ScoreAdapter):
-        """Bit-exact accelerated ScoreAdapter: caches static layout physics without locking a CUDA Graph pool."""
-
-        def __init__(self, ckpt, adapter, ref_module, ev_module):
-            super().__init__(ckpt, adapter, ref_module, ev_module)
-            self._layout_cache = {}
-
-        @torch.no_grad()
-        def encode(self, x_nchw, bands, dx, dy, qa_nchw=None):
-            bands = self.ref._wrap_optical(
-                tuple(
-                    self.spec[self.ev.ea.bench.BANDS.index(b)]
-                    if isinstance(b, str)
-                    else b
-                    for b in bands
-                )
-            )
-            assert not _is_exact_rgb([_wavelength_um(b) for b in bands])
-            x = x_nchw.cuda().float()
-            q = torch.isfinite(x)
-            if qa_nchw is not None:
-                q &= qa_nchw.cuda().bool()
-            assert len(bands) == x.size(1)
-            pad = (0, 224 - x.size(-1), 0, 224 - x.size(-2))
-            assert min(pad) >= 0
-            if max(pad) > 0:
-                x = F.pad(x.masked_fill(~q, 0), pad)
-                q = F.pad(q, pad)
-            else:
-                x = x.masked_fill(~q, 0)
-            n = len(x)
-            stats = self.meta["stats"]
-            key = (bands, float(dx), float(dy))
-            cached = self._layout_cache.get(key)
-            if cached is None:
-                v0 = View(
-                    x[0],
-                    q[0],
-                    bands,
-                    (float(dx), float(dy)),
-                    max(float(dx), float(dy)),
-                    None,
-                )
-                raw1 = physical([v0], [{}], x.device)
-                if bands[0].quantity != "dn":
-                    sc1 = torch.tensor(
-                        [[lookup(stats, b) for b in bands]],
-                        dtype=torch.float32,
-                        device=x.device,
-                    )
-                    lsc1 = torch.tensor(
-                        [[root_lookup(stats, b) for b in bands]],
-                        dtype=torch.float32,
-                        device=x.device,
-                    )
-                else:
-                    sc1, lsc1 = None, None
-                cached = (raw1, sc1, lsc1)
-                self._layout_cache[key] = cached
-            raw1, sc1, lsc1 = cached
-            raw = tuple(
-                t.expand(n, *(-1 for _ in range(t.ndim - 1))).contiguous() for t in raw1
-            )
-            if bands[0].quantity == "dn":
-                scale = []
-                lin_scale = []
-                for ix in range(n):
-                    v = x[ix][q[ix]].cpu().numpy()
-                    c, s = robust(v) if len(v) else (0.0, 1.0)
-                    s = max(s, 1.0)
-                    scale.append([[c, s, 1.0, 1.0]] * len(bands))
-                    lin_scale.append([[c, s]] * len(bands))
-                sc = torch.tensor(scale, dtype=torch.float32, device=x.device)
-                lsc = torch.tensor(lin_scale, dtype=torch.float32, device=x.device)
-            else:
-                sc = sc1.expand(n, -1, -1).contiguous()
-                lsc = lsc1.expand(n, -1, -1).contiguous()
-            b = SimpleNamespace(x=pack(x), qa=pack(q), scale=sc, lin_scale=lsc, raw=raw)
-            h, _ = self.enc.tokens(b, full=True)
-            return self.enc.backbone_forward(h)
 
     def _safe_try_pin_gpu(lvs, device, max_bytes=10 * 1024**3):
         """Cap pinned VRAM so Windows WDDM never spills tensors into shared system RAM."""
@@ -230,8 +147,8 @@ if __name__ == "__main__":
         bitemp_mode="post_only",
     ):
         """Mathematically equivalent fused multi-seed FP32 readout (no cat alloc, fused AdamW)."""
-        import numpy as np
         import eo_scorecard.readout as ro
+        import numpy as np
 
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         dims = tuple(f.shape[1] for f in tr_feat)
@@ -247,7 +164,7 @@ if __name__ == "__main__":
         va_b = (
             _safe_try_pin_gpu(va_feat_pre, device) if va_feat_pre is not None else None
         )
-        te_a = _safe_try_pin_gpu(te_feat, device)
+        te_a = _safe_try_pin_gpu(te_feat, device) if te_feat is not None else None
         te_b = (
             _safe_try_pin_gpu(te_feat_pre, device) if te_feat_pre is not None else None
         )
@@ -380,6 +297,14 @@ if __name__ == "__main__":
             device,
             n_seeds,
         )
+        if te_a is None:
+            scores = [round(ro.metric_from_cm(cm, metric_kind), 4) for cm in va_cms]
+            return {
+                "metric": metric_kind,
+                "seeds": list(seeds),
+                "val_scores": scores,
+                "val_mean": round(float(np.mean(scores)), 4),
+            }
         te_cms, te_u_arr = _eval_split_fused(
             ws,
             bias0,
@@ -503,9 +428,11 @@ if __name__ == "__main__":
         torch.cuda.empty_cache()
         return result
 
-    if mode == "scorecard":
-        import eval_eo_scorecard as card
+    if mode == "validation":
+        ev.validation_only(Path(sys.argv[1]), fast_train_eval_linear_readout)
+    elif mode == "scorecard":
         import eo_scorecard.readout as ro
+        import eval_eo_scorecard as card
 
         if "--with-fewband" in sys.argv:
             raise ValueError("No blind few-band tests")
@@ -515,22 +442,23 @@ if __name__ == "__main__":
         if not any(a == "--seeds" or a.startswith("--seeds=") for a in sys.argv):
             sys.argv.extend(["--seeds", "73"])
         ro._try_pin_gpu = _safe_try_pin_gpu
-        card.FrozenEncoderAdapter = FastScoreAdapter
+        card.FrozenEncoderAdapter = ev.ScoreAdapter
+        card.extract_pyramid_native = ev.extract_scorecard
         card.train_eval_linear_readout = safe_paired_readout
         card.main()
     elif mode in ("h1", "probe", "temporal_delta"):
-        from pd_here_stage79_v3.runtime import signature
-        from pd_here_stage79_v3.model import Model
-
         from pd_here_stage79_v3.data import DEST
+        from pd_here_stage79_v3.model import Model
+        from pd_here_stage79_v3.runtime import signature
 
         assert Path(sys.argv[1]).name == sys.argv[1] and sys.argv[1].startswith(
-            "s79v3_"
+            "s79joint_"
         )
         folder = DEST / sys.argv[1]
         d = Inputs()
         if mode == "probe":
             enc, ck = ev.load_encoder(folder / "ema_last.pt")
+            d.use_ids = enc.input_mode == "id"
             report = ev.probe(d, enc, ck["stats"])
         else:
             ck = torch.load(
@@ -538,8 +466,9 @@ if __name__ == "__main__":
             )
             assert ck["signature"] == signature()
             net = Model(False, ck["config"]["desc_mode"])
+            d.use_ids = ck["config"]["desc_mode"] == "id"
             net.load_state_dict(ck["net"])
             report = getattr(ev, mode)(d, net.cuda().eval(), ev.frozen()[0])
-        save(folder / (mode + ".json"), dict(step=ck["step"], report=report))
+        save(folder / (mode + ".json"), {"step": ck["step"], "report": report})
     else:
         raise ValueError(mode)

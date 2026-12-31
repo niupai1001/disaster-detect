@@ -1,8 +1,58 @@
 # 跨卫星地表表征
 
-## 最新状态：Stage 79（v2 / v2.1 / v3 实现、结果与问题审查归档）
+## Stage 79 联合物理观测描述与动态卷积入口
 
-当前最新代码与实验推进至 **Stage 79 v3**（`scripts/pd_here_stage79_v3/`，依赖只读复用层 `scripts/pd_here_stage79_v2/`）。已完成 Stage 79 v2/v2.1 全部 3K/4K 对比实验，以及 Stage 79 v3 的第 0 步与第 1,250 步预热实测和逐层控制诊断。实测确认当前 v3 主干前实现在第 0 步即发生严重多光谱坍塌（`HLS=29.30`、`MADOS=21.77`），已暂停正式训练并归档完整问题复核与设计偏离审查报告，待回归三轴连续物理描述与超网络动态卷积核后再重构。
+本次源码基于 pd-here 的 `2daf9bd05b3c3d57d5aebe4794473d43230ffb46`。沿用三条脚本路径，输出改到 `outputs/pd_here_s60/stage79_joint`。旧版 V3 的断点、统计表、评分和准入状态不参与此次重构。方法和假设见 [DESIGN](docs/DESIGN.md)，元数据、单位和匹配规则见 [DATA](docs/DATA.md)。
+
+### 应用与核对
+
+在仓库根目录对基线提交使用补丁。若已取得修改后的整套源码，无需再次打补丁。以下其余命令均在 `earth-representation` 下执行。补丁不会修改历史数据或实验记录。
+
+```bash
+git apply --check Stage79_Joint.patch
+git apply Stage79_Joint.patch
+cd earth-representation
+python -m pytest -q tests/test_stage79_joint.py
+python scripts/gate79_v3.py environment
+```
+
+CPU 测试环境为 Python 3.12、PyTorch 2.8、torchvision 0.23、timm 1.0.32、NumPy、Shapely、pyproj、rasterio、einops、pytest。测试使用合成影像，覆盖完整 Swin-Base、反向传播、条件变化、权重导出和冻结评测。`environment` 只读检查服务器关键资源，缺项时返回 2。真实实验仍需要原项目的 3K 清单、传感器注册与本地评测脚本、原数据缓存、官方 Swin 权重和支持 BF16 的 CUDA 环境。详见 [DATA](docs/DATA.md)。CPU 测试不生成放行文件。
+
+### 从真实清单开始
+
+```bash
+python scripts/gate79_v3.py census
+python scripts/gate79_v3.py check --desc-mode phys --seed 73
+python scripts/gate79_v3.py check --desc-mode id --seed 73
+```
+
+`census` 先冻结不可用的观测，再统计实测响应覆盖率、各方向的匹配单元、同星反演对及影像和潜在特征的监督覆盖。`stats` 仅作为兼容命令检查可用性，无训练集统计拟合。每种描述及随机种子单独验收。预检使用真实权重及数据，拟合冻结线性探针，基础模型更新数为零。任何检查失败时先查看 `s79joint_ep00_<模式>_<种子>/preflight.json`。只有最后一项通过后 `passed` 才为真。
+
+### 训练与评测命令
+
+以下是通过真实验收后供实验使用的命令，交付时未启动训练。每个运行名须以 `s79joint_` 开头。P 和 I 各自使用相同种子下经过验收的初始权重，组内复用 1,250 步断点。两个训练阶段都保持 `--total-steps 14000`，中间停点使用 `--stop-at`。恢复中断的同名任务使用 `--resume`，沿用原配置并去掉 `--init-prefix`。
+
+```bash
+python scripts/train_stage79_v3.py --name s79joint_pu --desc-mode phys --pair-mode u --seed 73 --stop-at 1250
+python scripts/train_stage79_v3.py --name s79joint_pj --desc-mode phys --pair-mode j_cj --seed 73 --init-prefix outputs/pd_here_s60/stage79_joint/s79joint_pu/step_1250.pt
+python scripts/train_stage79_v3.py --name s79joint_pu --desc-mode phys --pair-mode u --seed 73 --resume
+python scripts/train_stage79_v3.py --name s79joint_iu --desc-mode id --pair-mode u --seed 73 --stop-at 1250
+python scripts/train_stage79_v3.py --name s79joint_ij --desc-mode id --pair-mode j_cj --seed 73 --init-prefix outputs/pd_here_s60/stage79_joint/s79joint_iu/step_1250.pt
+python scripts/train_stage79_v3.py --name s79joint_iu --desc-mode id --pair-mode u --seed 73 --resume
+```
+
+`j_nocj` 只关闭跨观测潜在预测。`--exclude-same-sat-landsat` 剔除同日同星 OLI 与 TIRS 配对，两种描述都支持。4,000 步用于观察收敛和组内差异，不能单凭这一点否决新入口。正式结果按相同源曝光量、初始化和评测协议比较。
+
+```bash
+python scripts/eval_stage79_v3.py scorecard --ckpt outputs/pd_here_s60/stage79_joint/s79joint_pj/ema_last.pt --adapter stage79_v3 --name s79joint_pj --seeds 73,173,273
+python scripts/eval_stage79_v3.py probe s79joint_pj
+python scripts/eval_stage79_v3.py h1 s79joint_pj
+python scripts/eval_stage79_v3.py temporal_delta s79joint_pj
+```
+
+正式下游评测使用导出的 EMA 编码器。`h1` 与 `temporal_delta` 使用联合训练检查点中的在线编码器和预测网络，单景组没有训练跨观测预测头。`probe` 只用于冻结后的属性估计。在方案锁定前不打开保留的观测组合。推理时只需物理模式的编码器导出。在能导入 `scripts` 与 `src` 的 Python 环境中，`load_encoder(path, device="cpu", for_inference=True)` 返回编码器和元信息，调用 `encoder.encode_views([view], [metadata])` 即得到四级空间特征。`view` 采用 `pd_here_stage68.data.View`，保留原生尺度、产品工作网格、日期和逐通道 QA。
+
+### 历史版本及归档
 
 - **Stage 79 v3 问题复核、用户批评与设计偏离审查报告**：[STAGE79_V3_AUDIT_AND_CRITIQUE.md](docs/PD_HERE_Stage79/STAGE79_V3_AUDIT_AND_CRITIQUE.md)
 - **Stage 79 v2 / v2.1 实验现状报告**：[STAGE79_V2_STATUS_REPORT.md](docs/PD_HERE_Stage79/STAGE79_V2_STATUS_REPORT.md)
@@ -11,9 +61,9 @@
 
 ---
 
-## 最新进展：Stage 78（内容双线性联合观测入口）与 5K/16 轮结果
+## 早期工作：Stage 78（内容双线性联合观测入口）与 5K/16 轮结果
 
-当前最新已实现的单源地表编码器版本为 **Stage 78**（`scripts/pd_here/`，`joint_observation_v2` / `Bilinear`，单平面物理数值表达 + 物理描述 v2 + 同支持拆分采样测度 + 原分辨率整景 CNN + 16×16 内容双线性外积 + 跨带自注意力 + Swin-Base 四级金字塔，部署编码器 87.3M 参数，源端关闭时间信息）。已完成 Gate 0 验收、5K 子集 16 轮等量对照（`s78_ep00` / `s78_5k16_u` / `s78_5k16_f`）、全量非盲评测卡（原始+标准化）、H1 物理单位跨观测审计及独立交叉审查，当前根据审查结论暂缓进入 80 轮。
+此前的单源地表编码器 **Stage 78**（`scripts/pd_here/`，`joint_observation_v2` / `Bilinear`，单平面物理数值表达 + 物理描述 v2 + 同支持拆分采样测度 + 原分辨率整景 CNN + 16×16 内容双线性外积 + 跨带自注意力 + Swin-Base 四级金字塔，部署编码器 87.3M 参数，源端关闭时间信息）。已完成 Gate 0 验收、5K 子集 16 轮等量对照（`s78_ep00` / `s78_5k16_u` / `s78_5k16_f`）、全量非盲评测卡（原始+标准化）、H1 物理单位跨观测审计及独立交叉审查，当前根据审查结论暂缓进入 80 轮。
 
 - **完整做法、实现细节与最新实验结果**：[Stage 78 设计与结果报告](docs/PD_HERE_Stage78_Bilinear_Entry/DESIGN_AND_RESULTS.md)
 - **核心代码入口**：[`scripts/pd_here/`](scripts/pd_here/) · [`scripts/train_pd_here.py`](scripts/train_pd_here.py) · [`scripts/verify_pd_here.py`](scripts/verify_pd_here.py) · [`scripts/eval_pd_here_h1.py`](scripts/eval_pd_here_h1.py) · [`scripts/eval_eo_scorecard.py`](scripts/eval_eo_scorecard.py)

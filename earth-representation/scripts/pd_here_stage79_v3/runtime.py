@@ -1,32 +1,49 @@
-import torch, math, random, time
+import math
+import random
+from collections import Counter
 from pathlib import Path
-from .data import *
-from .batch import frozen, allrows, prefetch_batches, bundle
-from .model import Model, GraphAccel
+
+import torch
+
+from .batch import allrows, bundle, frozen, prefetch_batches
 from .census import lock
-from .health import diagnose, criteria
+from .data import DEST, Inputs, read, save, sha
 from .evaluation import export_encoder
 from .geometry import stratum
-from collections import Counter
+from .health import diagnose
+from .model import GraphAccel, Model
 
 BS = 20
 
 
 def signature():
     base = Path(__file__).parent
-    return dict(
-        lock=lock(),
-        stats_v3=sha(DEST / "stats_v3.json"),
-        census=sha(DEST / "census.json"),
-        code={
-            p.name: sha(p)
+    return {
+        "lock": lock(),
+        "availability": sha(DEST / "availability.json"),
+        "format": 5,
+        "census": sha(DEST / "census.json"),
+        "code": {
+            str(p.relative_to(base.parent)): sha(p)
             for p in [
                 *base.glob("*.py"),
                 *base.parent.glob("*stage79_v3.py"),
                 base.parent / "gate79_v3.py",
+                base.parent / "eval_eo_scorecard.py",
+                *sorted((base.parent / "eo_scorecard").glob("*.py")),
+                base.parent / "pd_here_stage76/model.py",
+                base.parent / "pd_here_stage76/objective.py",
+                base.parent / "pd_here_stage76/data_eo30k.py",
+                base.parent / "pd_here_stage68/data.py",
+                base.parent / "pd_here_stage73c.py",
+                base.parent / "pd_here/data.py",
+                base.parent / "pd_here_vnext/schedule.py",
+                *base.parent.glob("eval_pd_here_stage[67][84].py"),
+                *base.parent.glob("evaluate_retrieval_300.py"),
+                base.parent / "eo73_batched/support.py",
             ]
         },
-    )
+    }
 
 
 def optim(net):
@@ -46,7 +63,7 @@ def optim(net):
         == sum(1 for k, _ in net.named_parameters() if not k.startswith("teacher."))
     )
     groups = [
-        dict(name=k, params=p, lr=lr, peak=lr, start=e)
+        {"name": k, "params": p, "lr": lr, "peak": lr, "start": e}
         for k, p, lr, e in [
             ("backbone", backbone, 1e-5, 1250),
             ("entry", entry, 2e-4, 0),
@@ -56,10 +73,13 @@ def optim(net):
     return torch.optim.AdamW(groups, fused=True, weight_decay=0.04)
 
 
-def fixed(d, stats):
-    ids = [i for s in d.m["train"] for i in d.m["by"][s] if i.startswith("anc_s2:")][
-        :16
-    ]
+def fixed(d, stats, bad):
+    ids = [
+        i
+        for s in d.m["train"]
+        for i in d.m["by"][s]
+        if i not in bad and i.startswith("anc_s2:")
+    ][:16]
     assert len(ids) == 16
     return bundle(d, [(i, []) for i in ids], stats, None, cross=False)
 
@@ -90,7 +110,7 @@ def schedule(opt, i, total):
 
 def gradients(net, m):
     a = m["fine"] + 0.5 * m["deep"] + 0.5 * m["self_f"]
-    b = m["bg"] + m["loc"] + 0.5 * m.get("cross_f", 0)
+    b = m["cross_y"] + 0.5 * m.get("cross_f", 0)
     out = {}
     for name, mod in [("entry", net.encoder.entry), ("backbone", net.encoder.layers)]:
         ps = list(mod.parameters())
@@ -112,17 +132,17 @@ def gradients(net, m):
 def checkpoint(path, net, opt, i, args, history):
     tmp = path.with_suffix(".tmp")
     torch.save(
-        dict(
-            signature=signature(),
-            step=i,
-            config=args,
-            history=history,
-            net=net.state_dict(),
-            opt=opt.state_dict(),
-            cpu=torch.get_rng_state(),
-            cuda=torch.cuda.get_rng_state(),
-            random=random.getstate(),
-        ),
+        {
+            "signature": signature(),
+            "step": i,
+            "config": args,
+            "history": history,
+            "net": net.state_dict(),
+            "opt": opt.state_dict(),
+            "cpu": torch.get_rng_state(),
+            "cuda": torch.cuda.get_rng_state(),
+            "random": random.getstate(),
+        },
         tmp,
     )
     tmp.replace(path)
@@ -156,6 +176,7 @@ def coverage(d, b):
         return {}
     for a, y in b.matched:
         out[stratum(d.obs[a], d.obs[y])] += 1
+        out["direction/" + d.obs[a]["payload"] + "->" + d.obs[y]["payload"]] += 1
     for a, y in getattr(getattr(b, "latent", None), "keys", []):
         out["latent_" + stratum(d.obs[a], d.obs[y])] += 1
     out["sources"] = len({a for a, y in b.matched}) / len(b.ids)
@@ -168,30 +189,111 @@ def coverage(d, b):
     return dict(out)
 
 
+# Engineering guard against catastrophic collapse, fixed before measuring the new model.
+# Reference: archived s79v2_swin_ep00_scorecard.md validation means (%).
+REFERENCE_VAL = {
+    "sen1floods11_s1": 51.32,
+    "chesapeake_naip": 58.31,
+    "sen1floods11_s2": 50.58,
+    "mados": 50.62,
+    "hls": 55.41,
+}
+PROBE_SEEDS = [73, 173, 273]
+
+
+def gate_dir(mode, seed):
+    if mode not in ("phys", "id") or not isinstance(seed, int):
+        raise ValueError("Invalid gate configuration")
+    return DEST / f"s79joint_ep00_{mode}_{seed}"
+
+
+def validate_card(folder):
+    path = folder / "ema_0.pt"
+    card = read(folder / "scorecard.json")
+    if not (
+        card.get("name") == folder.name
+        and card.get("adapter") == "stage79_v3"
+        and card.get("split") == "val"
+        and card.get("sha256") == sha(path)
+        and card.get("epochs") == 40
+        and card.get("seeds") == PROBE_SEEDS
+    ):
+        raise ValueError("Step-zero Scorecard does not match this export or protocol")
+    vals = {}
+    for task, ref in REFERENCE_VAL.items():
+        row = card["tasks"].get(task, {})
+        val = row.get("val_mean")
+        if (
+            row.get("status") != "OK"
+            or row.get("seeds") != PROBE_SEEDS
+            or len(row.get("val_scores", ())) != len(PROBE_SEEDS)
+            or not all(math.isfinite(x) and 0 <= x <= 100 for x in row["val_scores"])
+            or not isinstance(val, (int, float))
+            or abs(sum(row["val_scores"]) / len(PROBE_SEEDS) - val) > 0.0001
+            or not 0.8 * ref <= val <= 100
+        ):
+            raise ValueError(
+                f"Step-zero validation failed for {task}: {val} (floor {0.8 * ref:.3f})"
+            )
+        vals[task] = val
+    return vals
+
+
+def require_gate(mode, seed):
+    if not __debug__:
+        raise RuntimeError("Run without -O to enforce dataset and geometry checks")
+    folder = gate_dir(mode, seed)
+    result = folder / "preflight.json"
+    if not result.is_file():
+        raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
+    gate = read(result)
+    if not (
+        gate.get("passed") is True
+        and gate.get("updates") == 0
+        and gate["descriptor"] == mode
+        and gate["seed"] == seed
+        and gate["signature"] == signature()
+        and gate["export_sha"] == sha(folder / "ema_0.pt")
+        and gate["card_sha"] == sha(folder / "scorecard.json")
+        and gate["validation"] == validate_card(folder)
+    ):
+        raise RuntimeError("Failed, stale or incomplete step-zero gate")
+    return folder
+
+
 def run(name, stop_at, init_prefix, resume, **args):
-    gate = read(DEST / "preflight.json")
-    assert gate["passed"] and gate["signature"] == signature()
+    checked = require_gate(args["desc_mode"], args["seed"])
     assert (
         Path(name).name == name
-        and name.startswith("s79v3_")
+        and name.startswith("s79joint_")
+        and not name.startswith("s79joint_ep00_")
         and not (resume and init_prefix)
     )
     folder = DEST / name
     folder.mkdir(exist_ok=resume)
     total = args["total_steps"]
-    end = stop_at or total
+    end = total if stop_at is None else stop_at
     mode = args["pair_mode"]
     assert 0 < end <= total and total > 1250
     torch.use_deterministic_algorithms(True)
     torch.manual_seed(args["seed"])
     random.seed(args["seed"])
     d = Inputs()
+    d.use_ids = args["desc_mode"] == "id"
     d.exclude = args["exclude_same_sat_landsat"]
     stats, bad = frozen()
     net = Model(True, args["desc_mode"]).cuda().train()
+    if not (resume or init_prefix):
+        # Start from the exact encoder evaluated at step zero.
+        gated = torch.load(
+            checked / "ema_0.pt", map_location="cpu", weights_only=True, mmap=True
+        )
+        net.encoder.load_state_dict(gated["encoder"], strict=True)
+        net.teacher.load_state_dict(gated["encoder"], strict=True)
+        del gated
     opt = optim(net)
     schedule(opt, 0, total)
-    panel = fixed(d, stats)
+    panel = fixed(d, stats, bad)
     path = folder / "resume.pt"
     i, h = (
         restore(init_prefix or path, net, opt, args, bool(init_prefix))
@@ -205,30 +307,34 @@ def run(name, stop_at, init_prefix, resume, **args):
         checkpoint(folder / f"step_{i}.pt", net, opt, i, args, h)
 
     def track():
-        return dict(
-            step=i,
-            online=diagnose(net.encoder, panel),
-            ema=diagnose(net.teacher, panel),
-        )
+        return {
+            "step": i,
+            "online": diagnose(net.encoder, panel),
+            "ema": diagnose(net.teacher, panel),
+        }
 
     def fail(reason):
         checkpoint(folder / "blocked.pt", net, opt, i, args, h)
         save(folder / "history.json", h)
-        save(folder / "status.json", dict(step=i, total=total, blocked=reason))
+        save(folder / "status.json", {"step": i, "total": total, "blocked": reason})
         raise RuntimeError(reason)
 
     if not resume:
         save(folder / "start_geometry.json", track())
         snap()
+    span, rem = divmod(len(d.m["train"]), BS)
+    if rem or not span:
+        raise ValueError("Training sites must fill complete batches")
     while i < end:
-        ep = i // 150
+        ep = i // span
         rows = list(allrows(d, bad, ep))
-        tasks = [(j, j % 150) for j in range(i, min(end, (ep + 1) * 150))]
+        tasks = [(j, j % span) for j in range(i, min(end, (ep + 1) * span))]
         for j, b in prefetch_batches(
             d,
             rows,
             stats,
             tasks,
+            bs=BS,
             cross_fn=lambda j: weights(j, mode)[1] > 0,
             cross_latent_fn=lambda j: mode == "j_cj",
         ):
@@ -237,7 +343,7 @@ def run(name, stop_at, init_prefix, resume, **args):
             sf, cf = weights(i, mode)
             opt.zero_grad(set_to_none=True)
             m = net(b, sf, cf, None if cf and i % 250 == 1 else accel)
-            diag = gradients(net, m) if "bg" in m and i % 250 == 1 else {}
+            diag = gradients(net, m) if "cross_y" in m and i % 250 == 1 else {}
             m["total"].backward()
             torch.nn.utils.clip_grad_norm_(
                 net.parameters(), 1.0, error_if_nonfinite=True
@@ -259,7 +365,7 @@ def run(name, stop_at, init_prefix, resume, **args):
                 )
             )
             del m
-            if i % 150 == 0 or i in (100, 250, 1250, 4000, 8000, 14000, end):
+            if i % span == 0 or i in (100, 250, 1250, 4000, 8000, 14000, end):
                 h[-1].update(track())
                 if i == 1250:
                     z = h[-1]["online"]
@@ -274,8 +380,8 @@ def run(name, stop_at, init_prefix, resume, **args):
                     net.teacher.load_state_dict(net.encoder.state_dict(), strict=True)
                     h[-1]["ema"] = diagnose(net.teacher, panel)
                     h[-1]["teacher_synced"] = True
-                if i % 150 == 0 and i - 300 > 1250:
-                    last = [h[i - 1 - j]["online"] for j in (0, 150, 300)]
+                if i % span == 0 and i - 2 * span > 1250:
+                    last = [h[i - 1 - j]["online"] for j in (0, span, 2 * span)]
                     if all(z["C2_rank"] < 10 and z["C3_rank"] < 6 for z in last):
                         fail("Online rank collapse for three consecutive epochs")
             if i in (1250, 4000, 8000, 14000, total):
@@ -283,6 +389,6 @@ def run(name, stop_at, init_prefix, resume, **args):
             if i % 750 == 0 or i in (1250, 4000, 8000, 14000, end):
                 checkpoint(path, net, opt, i, args, h)
         save(folder / "history.json", h)
-        save(folder / "status.json", dict(step=i, total=total))
+        save(folder / "status.json", {"step": i, "total": total})
         print(i, h[-1], flush=True)
     export_encoder(net.teacher, folder / "ema_last.pt", stats, i)

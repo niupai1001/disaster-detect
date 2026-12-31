@@ -1,8 +1,9 @@
 """QA-only valid tokens, equal weighting of scenes for both cosine metrics."""
 
 import torch
-from torch.nn import functional as F
 from pd_here_stage73.diagnostics import erank
+from torch.nn import functional as F
+
 from .batch import bundle
 
 
@@ -33,11 +34,11 @@ def metrics(x, ok):
     within = (sums.square().sum(1) - unit.double().square().sum((1, 2))) / (n * (n - 1))
     avg = F.normalize((x.double() * ok[..., None]).sum(1), dim=1)
     sim = avg @ avg.T
-    return dict(
-        rank=erank(z),
-        cos=float((sim.sum() - sim.trace()) / (len(x) * (len(x) - 1))),
-        within=float(within.mean()),
-    )
+    return {
+        "rank": erank(z),
+        "cos": float((sim.sum() - sim.trace()) / (len(x) * (len(x) - 1))),
+        "within": float(within.mean()),
+    }
 
 
 @torch.no_grad()
@@ -113,3 +114,114 @@ def sensitivity(enc, b, lo, hi):
     if lo < 1:
         out["zero_raw"] = compare(run(b.x), run(torch.zeros_like(b.x)))
     return out
+
+
+def linear_contrast(rows):
+    """Fit on 16 sites, test on 16 others. Bootstrap held-out SITES, not cells."""
+    if len(rows) != 32 or any(len(x) < 2 for x, _ in rows):
+        raise ValueError("Insufficient valid contrast cells at some sites")
+    x, y = (torch.cat(t).double() for t in zip(*rows[:16]))
+    mx, my = x.mean(0), y.mean(0)
+    sx = x.std(0).clamp_min(1e-8)
+    x = (x - mx) / sx
+    gram = x.T @ x
+    gram.diagonal().add_(1e-3 * len(x))
+    w = torch.linalg.solve(gram, x.T @ (y - my))
+    records = []
+    for f, label in rows[16:]:
+        label = label.double()
+        pred = ((f.double() - mx) / sx) @ w + my
+        # Site sufficient statistics retain between-site variation in pooled R².
+        records.append(
+            torch.stack(
+                (
+                    (label - pred).square().sum(0),
+                    label.sum(0),
+                    label.square().sum(0),
+                    torch.full_like(my, len(label)),
+                )
+            )
+        )
+    data = torch.stack(records)
+
+    def score(s):
+        err, sy, ss, n = s.unbind(-2)
+        den = ss - sy.square() / n
+        if (den <= 1e-12).any():
+            raise ValueError("No contrast variance in evaluation")
+        return 1 - err / den
+
+    r2 = score(data.sum(0))
+    idx = torch.randint(16, (2000, 16), generator=torch.Generator().manual_seed(79))
+    lower = score(data[idx].sum(1)).quantile(0.025, dim=0)
+    if not (torch.isfinite(r2).all() and torch.isfinite(lower).all()):
+        raise ValueError("Nonfinite spectral diagnostic")
+    return {
+        key: {"r2": float(s), "lower95": float(lo)}
+        for key, s, lo in zip(("nir_red", "nir_swir2"), r2, lower)
+    }
+
+
+@torch.no_grad()
+def contrasts(enc, d, stats, bad, device="cuda"):
+    """The wavelength selections are held-out diagnostic labels only, never model inputs."""
+    from .physics import UNITS
+
+    sites = {}
+    for s in d.m["train"]:
+        for i in d.m["by"][s]:
+            if (
+                i.startswith("anc_s2:")
+                and i not in bad
+                and d.obs[i]["payload"] == "S2_MSI"
+            ):
+                sites[s] = i
+                break
+        if len(sites) == 32:
+            break
+    if len(sites) != 32:
+        raise ValueError("Need 32 separate S2 anchor sites for Gate 0")
+    levels = {k: [] for k in ["entry", "C0", "C1", "C2"]}
+    cosines = []
+    for start in range(0, 32, 4):
+        ids = list(sites.values())[start : start + 4]
+        b = bundle(d, [(i, []) for i in ids], stats, None, cross=False, device=device)
+        tok, desc = enc.tokens(b, True)
+        features = [tok.flatten(1, 2), *enc.backbone_forward(tok)[:3]]
+        for j, i in enumerate(ids):
+            v = d.get(i)
+            centers = [band.physics.center for band in v.bands]
+            um = torch.tensor([a.summary[0] * UNITS[a.unit] for a in centers])
+            dist = (um[None] - torch.tensor([0.842, 0.665, 2.19])[:, None]).abs()
+            if (dist.min(1).values > torch.tensor([0.02, 0.02, 0.045])).any():
+                raise ValueError(f"Missing registered diagnostic bands on {i}")
+            n, r, s = dist.argmin(1).tolist()
+            if len({n, r, s}) < 3:
+                raise ValueError("Ambiguous contrast target")
+            h = F.normalize(desc[j, : len(centers)], dim=-1)
+            gram = h @ h.T
+            cosines.append(float((gram.sum() - gram.trace()) / (len(h) * (len(h) - 1))))
+            valid = b.qa[j, :, [n, r, s]].all(1)
+            label = b.x[j, :, n, None, :] - b.x[j, :, [r, s], :]
+            signal = (
+                label.masked_fill(~valid[:, None], 0).mean(-1).T.reshape(1, 2, 56, 56)
+            )
+            coverage = valid.float().mean(-1).reshape(1, 1, 56, 56)
+            for name, f, k in zip(levels, features, (1, 1, 2, 4)):
+                fraction = F.avg_pool2d(coverage, k).flatten()
+                keep = fraction >= 0.80
+                y = (
+                    F.avg_pool2d(signal, k).reshape(2, -1).T[keep]
+                    / fraction[keep, None]
+                )
+                levels[name].append((f[j, keep].float().cpu(), y.cpu()))
+    scores = {k: linear_contrast(rows) for k, rows in levels.items()}
+    ok = max(cosines) < 0.99 and all(
+        z["lower95"] > 0 for row in scores.values() for z in row.values()
+    )
+    return {
+        "sites": sites,
+        "max_scene_mean_cos": max(cosines),
+        "scores": scores,
+        "ok": ok,
+    }

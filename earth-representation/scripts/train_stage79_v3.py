@@ -1,4 +1,6 @@
-import os, sys, ssl, asyncio, argparse
+import argparse
+import os
+import sys
 from pathlib import Path
 
 if __name__ == "__main__":
@@ -10,7 +12,9 @@ if __name__ == "__main__":
     from pd_here_stage79_v3.runtime import run
 
     p = argparse.ArgumentParser()
-    p.add_argument("--name", required=True)
+    p.add_argument(
+        "--name", required=True, help="New run name beginning with s79joint_"
+    )
     p.add_argument("--desc-mode", choices=["phys", "id"], required=True)
     p.add_argument("--pair-mode", choices=["u", "j_nocj", "j_cj"], required=True)
     p.add_argument("--total-steps", type=int, default=14000)

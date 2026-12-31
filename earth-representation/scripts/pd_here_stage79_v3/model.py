@@ -1,19 +1,26 @@
-"""Single-plane set encoder and directed physical/latent predictions."""
+"""Joint Fourier observations, generated patch kernels and directed predictions."""
 
-from contextlib import contextmanager
-from copy import deepcopy
-import gc
 import hashlib
-import math
-import torch
-from torch import nn
-import torch.nn.functional as F
+from copy import deepcopy
+
 import timm
-from timm.models.swin_transformer import checkpoint_filter_fn
+import torch
+import torch.nn.functional as F
 from pd_here_stage76.model import PhysicalReadout
 from pd_here_stage76.objective import average, by_band, reduce_sources
+from pd_here_stage79_v2.model import (
+    GraphAccel,
+    area_features,
+    area_read,
+    equal_source,
+    means,
+    sum_by,
+)
+from timm.models.swin_transformer import checkpoint_filter_fn
+from torch import nn
+
+from .data import ROOT, inverse, transform
 from .physics import Operator, relative
-from .data import ROOT, transform, linear_transform, inverse
 
 SWIN_PATH = ROOT / "weights/pd_here_s60/swin_base_patch4_window7_224_22k/official.pth"
 SWIN_SHA = "d5e6bcfda4c1d73bc325829745d2fabe1ef1bc9e58f651b2fd0fa9feb56a20f6"
@@ -26,62 +33,47 @@ def _verify_sha(path, expected):
         raise ValueError(f"Checksum mismatch for {path.name}: {got} != {expected}")
 
 
-from pd_here_stage79_v2.model import (
-    GraphAccel,
-    area_features,
-    area_read,
-    sum_by,
-    means,
-    reduce_cells,
-    equal_source,
-    CrossLatentHead,
-)
-
-
 def pool(v, s, ok):
     logits = s.float().masked_fill(~ok[..., None], torch.finfo(torch.float32).min)
     return (logits.softmax(-2) * ok[..., None] * v.float()).sum(-2)
 
 
 class Entry(nn.Module):
+    """Joint descriptor -> full signed 4x4 kernels, shared over spatial locations."""
+
     def __init__(self, mode):
         super().__init__()
         self.operator = Operator(mode)
-
-        def block(n, gain=1.0):
-            layer = nn.Linear(n, 128, bias=False)
-            nn.init.orthogonal_(layer.weight, gain=gain)
-            return layer
-
-        self.u = block(16, 2.5)
-        self.g = block(16, 2.5)
-        self.mu = block(16, 0.05)
-        self.d1 = block(128, 0.4)
-        self.d2 = block(128, 1.5)
-        self.m1 = block(16, 0.1)
-        self.m2 = block(16, 0.1)
-        self.v = block(128)
-        self.s = block(128, 0.2)
-        self.cd = block(128, 0.2)
-        self.rm = block(16, 0.1)
-        self.proj = block(128)
+        self.generate = nn.Linear(128, 128 * 17, bias=False)
+        nn.init.orthogonal_(self.generate.weight)
+        self.proj = nn.Linear(128, 128, bias=False)
+        nn.init.eye_(self.proj.weight)
         self.norm = nn.LayerNorm(128)
+
+    def kernels(self, d):
+        w = self.generate(d).unflatten(-1, (128, 17))
+        # Centre across OUTPUT filters, never across pixels or input bands.
+        # Flat targets and single-band images must retain their DC information.
+        return w - w.mean(-2, keepdim=True)
 
     def forward(self, b, full=False, reference=False):
         q = b.qa if full else b.vis
-        c, s = b.scale[..., :2].unbind(-1)
-        x = transform(
-            b.x.masked_fill(~q, 0), c[:, None, :, None], s[:, None, :, None]
-        ).masked_fill(~q, 0)
-        d, p = self.operator(b.raw)
+        x = transform(b.x.masked_fill(~q, 0), *b.scale[:, None, :, :, None].unbind(3))
+        x = x.masked_fill(~q, 0)
+        d = self.operator(b.raw)
+        w = self.kernels(d)
         valid = q.any(-1)
-        missing = (~q).float()
-        u = self.u(x) + self.mu(missing)
-        mod = 1 + 0.5 * torch.tanh(self.d1(d)[:, None] + self.m1(missing))
-        h = (u * mod) * F.silu(self.g(x) + self.d2(d)[:, None] + self.m2(missing))
-        v = self.v(h)
-        l = self.s(h) + self.cd(d)[:, None] + self.rm(missing)
-        return self.norm(self.proj(pool(v, l, valid))), valid.any(-1), p
+        # The final column is a generated bias, active only on observed patches.
+        # A single uniform band would otherwise lose amplitude under LayerNorm.
+        x = torch.cat((x, valid.unsqueeze(-1).to(x.dtype)), dim=-1)
+        # Average the valid, signed channel contributions.
+        # No positive gate, band slots, per-band norm, or RGB backprojection.
+        if reference:
+            y = torch.einsum("npbs,nbks->npk", x, w)
+        else:
+            y = torch.bmm(x.flatten(2), w.transpose(2, 3).flatten(1, 2))
+        y = y / valid.sum(-1, keepdim=True).clamp_min(1)
+        return self.norm(self.proj(y)), valid.any(-1), d
 
 
 class Encoder(nn.Module):
@@ -123,11 +115,24 @@ class Encoder(nn.Module):
         x, ok, d = self.entry(b, full, reference)
         return torch.where(ok[..., None], x, self.mask).reshape(-1, 56, 56, 128), d
 
+    @torch.no_grad()
+    def encode_views(self, views, metadata=None):
+        """Frozen single-scene inference without targets, teacher, census or prediction heads."""
+        from .batch import scene
+        from .data import REFERENCES
+
+        if self.training or self.input_mode != "phys":
+            raise ValueError("Expected an evaluation-mode physical encoder")
+        if metadata is None:
+            metadata = [{} for _ in views]
+        b = scene(views, [v.q for v in views], metadata, REFERENCES, self.mask.device)
+        return self(b, full=True)[0]
+
     def backbone_forward(self, h):
         levels = []
         if self.backbone == "swin_base":
             for layer, norm in zip(self.layers, self.exits):
-                with torch.autocast("cuda", dtype=torch.bfloat16):
+                with torch.autocast("cuda", dtype=torch.bfloat16, enabled=h.is_cuda):
                     h = layer(h)
                 h = h.float()
                 levels.append(norm(h.flatten(1, 2)))
@@ -139,18 +144,30 @@ class Encoder(nn.Module):
 
 
 class Response(nn.Module):
-    def __init__(self):
+    def __init__(self, mode):
         super().__init__()
+        self.mode = mode
         self.map = nn.ModuleList(nn.Linear(d, 64) for d in (256, 512, 1024))
-        self.pair = nn.Sequential(nn.Linear(277, 192), nn.GELU(), nn.Linear(192, 256))
+        self.pair = nn.Sequential(
+            nn.Linear(128 * 3 + 23, 192), nn.GELU(), nn.Linear(192, 256)
+        )
         self.target = nn.Linear(128, 256)
         self.local = nn.Sequential(nn.Linear(320, 128), nn.GELU(), nn.Linear(128, 1))
 
     def queries(self, t, b, src, dst):
         i = t.idx[:, 0]
         a = src[i]
+        # Directional correlation in the joint Fourier coordinates. Swapping
+        # source and target conjugates the relative phase (imaginary part).
+        x, y = b.raw[0][i].chunk(2, -1)
+        p, r = t.raw[0].chunk(2, -1)
+        relation = torch.cat((p * x + r * y, r * x - p * y), dim=-1)
+        if self.mode == "id":
+            relation = dst - a
         v, l = self.pair(
-            torch.cat([a, dst.expand_as(a), relative(b.raw, t.raw, t.idx)], -1)
+            torch.cat(
+                (a, dst.expand_as(a), relation, relative(b.raw, t.raw, t.idx)), dim=-1
+            )
         ).chunk(2, -1)
         q = pool(v, l, b.vis.any((1, 3))[i])
         return q
@@ -159,22 +176,31 @@ class Response(nn.Module):
         q = self.queries(t, b, src, dst)
         h = area_features(t, [proj(f) for proj, f in zip(self.map, levels[1:])])
         y = self.local(torch.cat([h, q[t.group]], -1)).squeeze(-1)
-        c, s = t.scale[:, :2].T
-        return inverse(y, c[t.group], s[t.group]), q
+        return y, q
 
 
-def value_loss(t, y):
-    mu = means(t, y)
-    true = means(t, t.y)
-    j = t.group
+class CrossLatentHead(nn.Module):
+    """Predict the teacher's actual target, not equality between observations."""
 
-    def err(x):
-        return F.smooth_l1_loss(x, torch.zeros_like(x), beta=0.1, reduction="none")
+    def __init__(self, width):
+        super().__init__()
+        self.predict = nn.Sequential(
+            nn.Linear(width + 128, width), nn.GELU(), nn.Linear(width, width)
+        )
 
-    bg = err((mu - true) / t.scale[:, 2])
-    loc = means(t, err((y - mu[j] - t.y + true[j]) / t.scale[j, 3]))
-    active = reduce_cells(t, torch.ones_like(j)) >= 2
-    return bg, loc, active
+    def forward(self, src, condition):
+        return self.predict(torch.cat((src, condition), -1))
+
+
+def value_loss(t, y, bs):
+    # Aggregate the measured signal in physical units first. Use the same
+    # invertible calibration as the masked targets, not per-pair fitted scales.
+    target = transform(t.y, *t.scale[t.group].T)
+    per_band = means(t, F.smooth_l1_loss(y, target, beta=0.1, reduction="none"))
+    valid = torch.ones_like(per_band, dtype=torch.bool)
+    return (
+        equal_source(t, per_band, valid, bs) * len({a for a, _, _, _ in t.labels}) / bs
+    )
 
 
 class Model(nn.Module):
@@ -183,7 +209,7 @@ class Model(nn.Module):
         self.encoder = Encoder(pretrained, input_mode)
         self.teacher = deepcopy(self.encoder).requires_grad_(False).eval()
         self.readout = PhysicalReadout()
-        self.response = Response()
+        self.response = Response(input_mode)
         self.recon = nn.ModuleList(nn.Linear(128, 16 * 257) for _ in range(2))
         self.self_head = nn.ModuleList(
             nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d), nn.GELU(), nn.Linear(d, d))
@@ -198,7 +224,8 @@ class Model(nn.Module):
 
     def cross(self, b, levels, desc):
         t = b.cross
-        return self.response(t, b, levels, desc, self.encoder.entry.operator(t.raw)[1])
+        y, q = self.response(t, b, levels, desc, self.encoder.entry.operator(t.raw))
+        return inverse(y, *t.scale[t.group].T), q
 
     def latent(self, b, levels, desc, accel, bs):
         from types import SimpleNamespace
@@ -211,7 +238,7 @@ class Model(nn.Module):
             x[row] if j == 2 else x[row, col][:, None] for j, x in enumerate(target.raw)
         )
         temp = SimpleNamespace(idx=torch.stack([lat.src[row], col], 1), raw=raw)
-        q = self.response.queries(temp, b, desc, self.encoder.entry.operator(raw)[1])
+        q = self.response.queries(temp, b, desc, self.encoder.entry.operator(raw))
         n = len(lat.src)
         tok, _ = self.teacher.tokens(lat.dst_scene, True)
         teacher = (
@@ -249,9 +276,9 @@ class Model(nn.Module):
             features = accel.readout(levels)
         else:
             levels, desc = self.encoder(b)
-            with torch.autocast("cuda", dtype=torch.bfloat16):
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=b.x.is_cuda):
                 features = self.readout(levels)
-        with torch.autocast("cuda", dtype=torch.bfloat16):
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=b.x.is_cuda):
             preds = []
             nb = desc.size(1)
             for proj, x in zip(self.recon, features):
@@ -263,7 +290,7 @@ class Model(nn.Module):
                 )
                 preds.append(y.float())
         hidden = b.qa & ~b.vis
-        c, s = [v[:, None, :, None] for v in b.scale[..., :2].unbind(-1)]
+        cal = [v[:, None, :, None] for v in b.scale.unbind(-1)]
         raw = b.x.masked_fill(~hidden, 0)
 
         def tiles(x):
@@ -281,7 +308,7 @@ class Model(nn.Module):
         for key, p, x, w in zip(
             ("fine", "deep"), preds, [raw, coarse], [hidden, wt * (wt >= 0.5)]
         ):
-            err = F.smooth_l1_loss(p, transform(x, c, s), beta=0.1, reduction="none")
+            err = F.smooth_l1_loss(p, transform(x, *cal), beta=0.1, reduction="none")
             losses[key] = reduce_sources(*by_band(err, w))
         total = losses["fine"] + 0.5 * losses["deep"]
         if sf:
@@ -303,17 +330,12 @@ class Model(nn.Module):
             total = total + sf * losses["self_f"]
         if cf and b.cross is not None:
             t = b.cross
-            y, q = self.cross(b, levels, desc)
-            u, v, active = value_loss(t, y)
-            bs = len(b.x)
-            t.src_ids = set(a for a, _, _, _ in t.labels)
-            factor = len(t.src_ids) / bs
-            losses["bg"] = factor * equal_source(t, u, torch.ones_like(active), bs)
-            losses["loc"] = factor * equal_source(
-                t, v * active, torch.ones_like(active), bs
+            pred, _ = self.response(
+                t, b, levels, desc, self.encoder.entry.operator(t.raw)
             )
-            total = total + cf * (losses["bg"] + losses["loc"])
-        if cf and getattr(b, "latent", None) is not None:
+            losses["cross_y"] = value_loss(t, pred, len(b.x))
+            total = total + cf * losses["cross_y"]
+        if cf and sf and getattr(b, "latent", None) is not None:
             losses["cross_f"] = self.latent(b, levels, desc, accel, len(b.x))
             total = total + cf * sf * losses["cross_f"]
         losses["total"] = total
