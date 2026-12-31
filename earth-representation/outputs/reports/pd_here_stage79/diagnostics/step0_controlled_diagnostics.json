@@ -1,0 +1,196 @@
+{
+  "note": "Read-only diagnostic controls run on 2026-12-31 without modifying repository source code. Seed 73, zero training (Step 0).",
+  "s2_32scene_spectral_r2": {
+    "v3_ep00_fixed": {
+      "desc_cos_mean": 0.9977,
+      "C0": {
+        "NIR-R": 0.542,
+        "NIR-SWIR2": 0.482,
+        "G-SWIR1": 0.593,
+        "B-R": 0.5,
+        "Pan": 0.965
+      },
+      "C2": {
+        "NIR-R": 0.063,
+        "NIR-SWIR2": -0.196,
+        "G-SWIR1": 0.058,
+        "B-R": 0.138,
+        "Pan": 0.69
+      }
+    },
+    "v3_r2_p_prefix1250": {
+      "desc_cos_mean": 0.9894,
+      "tok": {
+        "NIR-R": 0.913,
+        "NIR-SWIR2": 0.836,
+        "G-SWIR1": 0.577,
+        "B-R": 0.687,
+        "Pan": 0.997
+      },
+      "C0": {
+        "NIR-R": 0.597,
+        "NIR-SWIR2": 0.589,
+        "G-SWIR1": 0.47,
+        "B-R": 0.528,
+        "Pan": 0.991
+      },
+      "C2": {
+        "NIR-R": 0.095,
+        "NIR-SWIR2": -0.097,
+        "G-SWIR1": -0.244,
+        "B-R": -0.056,
+        "Pan": 0.873
+      }
+    },
+    "orth_dynamic_kernel_step0": {
+      "desc_cos_mean": 0.0,
+      "C0": {
+        "NIR-R": 0.923,
+        "NIR-SWIR2": 0.893,
+        "G-SWIR1": 0.914,
+        "B-R": 0.899,
+        "Pan": 0.96
+      },
+      "C2": {
+        "NIR-R": 0.576,
+        "NIR-SWIR2": 0.347,
+        "G-SWIR1": 0.249,
+        "B-R": 0.023,
+        "Pan": 0.483
+      }
+    }
+  },
+  "orthogonal_rotation_basis_proof_s2_16scenes": {
+    "v2_ep00_original_tok": {
+      "rk": [
+        2.4,
+        21.5,
+        85.5,
+        58.0,
+        30.0
+      ],
+      "top1_pct": [
+        78.7,
+        17.3,
+        10.2,
+        23.2,
+        34.4
+      ]
+    },
+    "v2_ep00_tok_random_ortho_Q": {
+      "rk": [
+        2.4,
+        3.0,
+        6.6,
+        18.6,
+        21.3
+      ],
+      "top1_pct": [
+        78.7,
+        75.6,
+        63.0,
+        45.8,
+        32.2
+      ]
+    },
+    "v2_ep00_LN_tok_random_ortho_Q": {
+      "rk": [
+        2.6,
+        3.0,
+        6.4,
+        21.6,
+        24.2
+      ],
+      "top1_pct": [
+        77.6,
+        75.4,
+        64.0,
+        44.5,
+        33.5
+      ]
+    },
+    "v3_step1250_actual": {
+      "rk": [
+        2.3,
+        2.9,
+        5.3,
+        24.9,
+        20.2
+      ],
+      "top1_pct": [
+        82.0,
+        78.1,
+        69.6,
+        39.5,
+        38.7
+      ]
+    }
+  },
+  "step0_hls_mados_controls_seed73": [
+    {
+      "name": "repo_v3_ep00_current",
+      "hls_cos": 0.998,
+      "mados_cos": 0.998,
+      "hls": 29.3,
+      "mados": 21.77
+    },
+    {
+      "name": "bilinear_pure_LN_v3stats",
+      "hls_cos": 0.537,
+      "mados_cos": 0.692,
+      "hls": 50.13,
+      "mados": 18.69
+    },
+    {
+      "name": "bilinear2_centered_asinh002",
+      "mados_cos": 0.681,
+      "hls": 45.24,
+      "mados": 29.74
+    },
+    {
+      "name": "puredyn_uncentered_asinh002",
+      "hls_cos": 0.702,
+      "mados_cos": 0.804,
+      "hls": 10.37,
+      "mados": 17.53
+    },
+    {
+      "name": "puredyn_uncentered_asinh005_naip_fix",
+      "hls_cos": 0.702,
+      "mados_cos": 0.804,
+      "hls": 21.95,
+      "mados": 23.41,
+      "s2": 47.08,
+      "naip": 47.05,
+      "s1": 39.81
+    },
+    {
+      "name": "orth_cos0_asinh002_centered_to_swin",
+      "hls_cos": 0.0,
+      "mados_cos": 0.0,
+      "hls": 56.79,
+      "mados": 34.41
+    },
+    {
+      "name": "orth_cos0_log005_centered_to_swin",
+      "hls_cos": 0.0,
+      "mados_cos": 0.0,
+      "hls": 57.25,
+      "mados": 33.14
+    },
+    {
+      "name": "orth_cos0_v3stats_to_swin",
+      "hls_cos": 0.0,
+      "mados_cos": 0.0,
+      "hls": 58.68,
+      "mados": 31.9
+    },
+    {
+      "name": "orth_cos0_log005_centered_entry_only_no_swin",
+      "hls_cos": 0.0,
+      "mados_cos": 0.0,
+      "hls": 61.02,
+      "mados": 48.36
+    }
+  ]
+}
