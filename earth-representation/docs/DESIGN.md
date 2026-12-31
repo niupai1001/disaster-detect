@@ -1,5 +1,7 @@
 # 跨卫星地表表征的设计演变
 
+> **最新架构审查（Stage 79 v2 / v3）**：Stage 79 v3 当前实现与原设计的逐项偏离核查、四重第 0 步坍塌机理及重构边界见 [`PD_HERE_Stage79/STAGE79_V3_AUDIT_AND_CRITIQUE.md`](PD_HERE_Stage79/STAGE79_V3_AUDIT_AND_CRITIQUE.md)，v2/v2.1 复盘见 [`PD_HERE_Stage79/STAGE79_V2_STATUS_REPORT.md`](PD_HERE_Stage79/STAGE79_V2_STATUS_REPORT.md)，代码位于 `../scripts/pd_here_stage79_v3/` 与 `../scripts/pd_here_stage79_v2/`。
+
 > **最新架构文档（Stage 78）**：完整的 Stage 78 内容双线性联合观测入口设计、物理描述 v2、整景 CNN、训练目标、CUDA Graph 加速与代码索引见 [`PD_HERE_Stage78_Bilinear_Entry/DESIGN_AND_RESULTS.md`](PD_HERE_Stage78_Bilinear_Entry/DESIGN_AND_RESULTS.md)，对应代码位于 `../scripts/pd_here/`。下方保留历史演进记录。
 
 ---

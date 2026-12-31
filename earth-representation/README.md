@@ -1,5 +1,16 @@
 # 跨卫星地表表征
 
+## 最新状态：Stage 79（v2 / v2.1 / v3 实现、结果与问题审查归档）
+
+当前最新代码与实验推进至 **Stage 79 v3**（`scripts/pd_here_stage79_v3/`，依赖只读复用层 `scripts/pd_here_stage79_v2/`）。已完成 Stage 79 v2/v2.1 全部 3K/4K 对比实验，以及 Stage 79 v3 的第 0 步与第 1,250 步预热实测和逐层控制诊断。实测确认当前 v3 主干前实现在第 0 步即发生严重多光谱坍塌（`HLS=29.30`、`MADOS=21.77`），已暂停正式训练并归档完整问题复核与设计偏离审查报告，待回归三轴连续物理描述与超网络动态卷积核后再重构。
+
+- **Stage 79 v3 问题复核、用户批评与设计偏离审查报告**：[STAGE79_V3_AUDIT_AND_CRITIQUE.md](docs/PD_HERE_Stage79/STAGE79_V3_AUDIT_AND_CRITIQUE.md)
+- **Stage 79 v2 / v2.1 实验现状报告**：[STAGE79_V2_STATUS_REPORT.md](docs/PD_HERE_Stage79/STAGE79_V2_STATUS_REPORT.md)
+- **Stage 79 代码入口**：[`scripts/pd_here_stage79_v3/`](scripts/pd_here_stage79_v3/) · [`scripts/pd_here_stage79_v2/`](scripts/pd_here_stage79_v2/) · [`train_stage79_v3.py`](scripts/train_stage79_v3.py) · [`eval_stage79_v3.py`](scripts/eval_stage79_v3.py) · [`gate79_v3.py`](scripts/gate79_v3.py)
+- **Stage 79 全套结果、探针、评测卡与诊断归档**：[`outputs/reports/pd_here_stage79/`](outputs/reports/pd_here_stage79/)
+
+---
+
 ## 最新进展：Stage 78（内容双线性联合观测入口）与 5K/16 轮结果
 
 当前最新已实现的单源地表编码器版本为 **Stage 78**（`scripts/pd_here/`，`joint_observation_v2` / `Bilinear`，单平面物理数值表达 + 物理描述 v2 + 同支持拆分采样测度 + 原分辨率整景 CNN + 16×16 内容双线性外积 + 跨带自注意力 + Swin-Base 四级金字塔，部署编码器 87.3M 参数，源端关闭时间信息）。已完成 Gate 0 验收、5K 子集 16 轮等量对照（`s78_ep00` / `s78_5k16_u` / `s78_5k16_f`）、全量非盲评测卡（原始+标准化）、H1 物理单位跨观测审计及独立交叉审查，当前根据审查结论暂缓进入 80 轮。

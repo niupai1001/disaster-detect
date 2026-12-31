@@ -1,5 +1,7 @@
 # PD-HERE 实验结果
 
+> **最新实验与审查结果（Stage 79 v2 / v2.1 / v3）**：Stage 79 v3 第 0 步 / 第 1,250 步评测卡、跨源线性探针与原始波段基线、只读控制诊断，以及 Stage 79 v2/v2.1 全部 3K/4K 对照结果见 [`PD_HERE_Stage79/STAGE79_V3_AUDIT_AND_CRITIQUE.md`](PD_HERE_Stage79/STAGE79_V3_AUDIT_AND_CRITIQUE.md) 与归档目录 [`../outputs/reports/pd_here_stage79/`](../outputs/reports/pd_here_stage79/)。
+
 > **最新实验结果（Stage 78 与 Stage 76 P1A）**：Stage 78 5K/16 轮完整评测卡（原始与标准化）、配对集群 Bootstrap 检验、H1 物理单位跨观测审计、独立交叉审查及 Stage 76 P1A（`huber_unc`）最新对照结果见 [`PD_HERE_Stage78_Bilinear_Entry/DESIGN_AND_RESULTS.md`](PD_HERE_Stage78_Bilinear_Entry/DESIGN_AND_RESULTS.md) 与归档目录 [`../outputs/reports/pd_here_stage78/`](../outputs/reports/pd_here_stage78/)。下方保留历史阶段结果。
 
 ---

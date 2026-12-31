@@ -1,0 +1,23 @@
+import os, sys, ssl, asyncio, argparse
+from pathlib import Path
+
+if __name__ == "__main__":
+    os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "src"))
+    import torch
+
+    torch.set_num_threads(1)
+    from pd_here_stage79_v3.runtime import run
+
+    p = argparse.ArgumentParser()
+    p.add_argument("--name", required=True)
+    p.add_argument("--desc-mode", choices=["phys", "id"], required=True)
+    p.add_argument("--pair-mode", choices=["u", "j_nocj", "j_cj"], required=True)
+    p.add_argument("--total-steps", type=int, default=14000)
+    p.add_argument("--stop-at", type=int)
+    p.add_argument("--init-prefix", type=Path)
+    p.add_argument("--exclude-same-sat-landsat", action="store_true")
+    p.add_argument("--resume", action="store_true")
+    p.add_argument("--execution", choices=["graph", "eager"], default="graph")
+    p.add_argument("--seed", type=int, default=73)
+    run(**vars(p.parse_args()))
