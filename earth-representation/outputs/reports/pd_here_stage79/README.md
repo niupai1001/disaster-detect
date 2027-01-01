@@ -1,15 +1,18 @@
-# PD-HERE Stage 79 实现、结果与审查归档（v2 / v2.1 / v3 / Joint v6–v17）
+# PD-HERE Stage 79 实现、结果与审查归档（v2 / v2.1 / v3 / Joint v6–v21）
 
-本目录归档 Stage 79 阶段（含早期 Stage 79 v2/v2.1 3K/4K 对比、Stage 79 v3 审查归档，以及重构后的 **Stage 79 Joint v6–v17** 完整源码、官方重建光谱曲线、第 0 步、短程与 14,000 步完整实测 JSON 证据）。所有大体积 `.pt` 权重与本地训练缓存仅保存在本地，不随仓库推送。
+本目录归档 Stage 79 阶段（含早期 Stage 79 v2/v2.1、v3 审查归档，以及 **Stage 79 Joint v6–v20b** 源码、官方重建光谱曲线、完整实测 JSON 证据、冻结诊断与机制快检 v21 报告）。所有大体积 `.pt` 权重与本地训练缓存仅保存在本地，不随仓库推送。
 
-> **当前状态（Joint v15–v17）**：
-> - **v15（完整源跨观测前向 + 零锚定统一物理读出 `Response`）**：单臂 `j_cj` 跑满 14,000 步，4K 均值 **`60.88%`**（光学四项 `62.50%`，MADOS `59.27`），14K 回落至 **`59.33%`**（光学四项 `60.14%`）；诊断定位 `10×` 静态 `self_f` 梯度主导与单景非满格采样偏斜。
-> - **v16（双流解耦 4 档支持分层采样 + 独立多尺度中心化监督 + 在线双控制器 + WSD `4e-5 / 1e-4`）**：69 单测与 13/13 Gate 0 全通，覆盖 `17,301` 可用边 / `18` 跨载荷方向；双臂在 1,500 / 2,400 步触发深层塌缩熔断；11 组反事实消融钉死根因为 75% 空间空洞上的 `centered_errors` 零收缩、移除 FPN 锚定及热身期控制器提前更新。
-> - **v17（恢复四级 FPN 物理读出 + 直接每格 `deep_2/deep_3` + 轻 `0.10×band_local` + 热身期冻结控制器，双卡 `P-U` vs `P-J` 零坍缩跑满 14,000 步）**：
->   - **`v17_u`（纯单景 `P-U`）**：4K 五任务均值 **`60.95%`**（光学 `63.02%`）→ **14K 升至 `63.09%`（较第 0 步 `+9.18`）、光学四项 `63.60%`（超过同预算 Baseline 9 的 `63.41%`）**；S1 `61.05` / NAIP `56.75` / S2 `74.29` / MADOS `57.55` / HLS `65.81`；S2 `C2` 景内光谱差 $R^2$ 达 **`0.713 / 0.719`**。
->   - **`v17_j_cj`（完整跨观测 `P-J`）**：4K 五任务均值 **`60.98%`**（S1 `54.74`、HLS `64.33` 均优于 `u`），14K 回落至 **`57.98%`**（光学 `58.38%`，落后 `v17_u` `-5.11`）；实测显示其深层站间能量占比（`between%`）放大且 HLS 14K `C3` 线性探针 `train/val` 落差达 `+20.08 pp`（`v17_u` 仅 `+3.53 pp`）。
+> **当前状态（Joint v18–v20b 与机制快检 v21，转向第一性原理清洁重构）**：
+> - **v18（双折校准冻结读出 + 12K 分叉等曝光 16K）**：`u_eq` 与 `j_fix` 五项分割基本持平（seed 73：`62.97%` vs `62.59%`；3 种子：`62.15%` vs `62.15%`），新鲜 `C2` 岭回归无有效增量且真实 S1 自读反相。
+> - **v19（空间去均值 Cross-JEPA，14K）**：`v19_u`（seed 73 `63.09%` / 3 种子 `62.06%`，327→38 `VV/VH 0.2395 / 0.3039`）全面领先 `v19_xjepa`（`61.14% / 60.72%`，`VV/VH 0.2072 / 0.2783`），去常数仍保留零均值位置模板（跨站异模态同位 Top1 `25.89%`）。
+> - **v20 / v20b（Route A EMA 条件对比 / Route B 去 FIFO 批内对比，14K）**：均跌至 `59.21% / 59.00%`（seed 73）与 `59.26% / 58.56%`（3 种子），`VV/VH` 跌至 `0.1510–0.2264`；冻结诊断证实同景+跨站负样本编码了画布坐标（跨站异模态同位 Top1 `99.49% / 99.87%`）与整景背景，独立裁剪下错位同画布相似度高于真实世界重合。
+> - **机制快检 v21（排查记录，未过线）**：冻结 `v19_u` 仅训源端残差，328 站 234 连通组 3 折 OOF `VV/VH` 均值 `0.1532 → 0.1680`（`+0.0148`），未过 `+0.02` 且检出采样/掩码漏洞。现已冻结旧版并转向无手工常数、三轴有效物理编码、两阶段保护式结构与单种子唯一主表的清洁重构（见 `docs/DESIGN.md`）。
 
 ## 核心文档与证据索引
+- **Stage 79 Joint v18–v20b 复盘、冻结诊断与机制快检 v21 报告**：[`docs/PD_HERE_Stage79/STAGE79_JOINT_V18_V21_REPORT.md`](../../../docs/PD_HERE_Stage79/STAGE79_JOINT_V18_V21_REPORT.md)
+- **Joint v20 / v20b / 冻结诊断 / 机制快检 v21 结构化实测归档**：[`joint_v20/`](joint_v20/) · [`joint_v20/v20_acceptance_summary.json`](joint_v20/v20_acceptance_summary.json) · [`joint_v20/frozen_diagnostics_v20.json`](joint_v20/frozen_diagnostics_v20.json) · [`joint_v20/mech_check_v21/mech_check_v21_report.json`](joint_v20/mech_check_v21/mech_check_v21_report.json)
+- **Joint v19 结构化实测归档**：[`joint_v19/`](joint_v19/) · [`joint_v19/v19_acceptance_summary.json`](joint_v19/v19_acceptance_summary.json)
+- **Joint v18 结构化实测归档**：[`joint_v18/`](joint_v18/) · [`joint_v18/v18_acceptance_summary.json`](joint_v18/v18_acceptance_summary.json)
 - **Stage 79 Joint v15–v17 演进、坍缩修复与 14,000 步双臂对照报告**：[`docs/PD_HERE_Stage79/STAGE79_JOINT_V15_V17_REPORT.md`](../../../docs/PD_HERE_Stage79/STAGE79_JOINT_V15_V17_REPORT.md)
 - **Joint v17 结构化实测归档（Gate 0 + 双臂 `u`/`j_cj` 4K/14K 分层验证与诊断 + `h1_summary.json` + `history_summary.json` + `trajectory_and_hls_gap.json`）**：[`joint_v17/`](joint_v17/) · [`joint_v17/s79joint_v17_u/`](joint_v17/s79joint_v17_u/) · [`joint_v17/s79joint_v17_j_cj/`](joint_v17/s79joint_v17_j_cj/) · [`joint_v17/trajectory_and_hls_gap.json`](joint_v17/trajectory_and_hls_gap.json)
 - **Joint v16 结构化实测归档（Gate 0 + 采样规划 + 双臂熔断前完整 `history.json`）**：[`joint_v16/`](joint_v16/) · [`joint_v16/delivery_report.json`](joint_v16/delivery_report.json)
