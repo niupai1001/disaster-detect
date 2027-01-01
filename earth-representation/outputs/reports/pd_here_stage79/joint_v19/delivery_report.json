@@ -1,0 +1,182 @@
+{
+  "version": 19,
+  "passed": true,
+  "updates": 0,
+  "cwd": "N:\\Users\\yzh\\Space\\Disater\\stage79-joint\\earth-representation",
+  "preflight_sha": "0fb992daa9e0db86421e528e7c5124dc4a5fff1627a7e9bdf9381d6e4003d97c",
+  "export_sha": "54a62a20775b1f7cf8dc84306bbf2abba29a9d9979debbc7735aa9eb8f180bf5",
+  "support_sha": "bfc77184c6a74fba946b7d9c61a772834c27ef522393f1c7b1a0323ba2d8e39e",
+  "sampling_sha": "43f1d6fcec9599f79fe2ced1a82527da0941cff6b5d5d9c212fd7d9f5ccdb199",
+  "eligible_edges": 3271,
+  "loaded_edges": 3499,
+  "active_directions": 16,
+  "station_count": 1085,
+  "commands": {
+    "gpu0_j_xjepa": "python -B scripts/train_stage79_v3.py --name s79joint_v19_j_xjepa --pair-mode j_xjepa --total-steps 14000",
+    "gpu1_u": "python -B scripts/train_stage79_v3.py --name s79joint_v19_u --pair-mode u --total-steps 14000"
+  },
+  "parity": {
+    "v17_reference": "N:\\Users\\yzh\\Space\\Disater\\stage79-joint\\earth-representation\\outputs\\pd_here_s60\\stage79_joint_v17\\s79joint_ep00_base_single_phys_73\\ema_0.pt",
+    "v17_reference_sha": "926138c1965c4a95452fe9de78f2e47cffa9a34b9f00b006aa9f31a4be69a4de",
+    "export_path": "N:\\Users\\yzh\\Space\\Disater\\stage79-joint\\earth-representation\\outputs\\pd_here_s60\\stage79_joint_v19\\ema_0.pt",
+    "export_sha": "54a62a20775b1f7cf8dc84306bbf2abba29a9d9979debbc7735aa9eb8f180bf5",
+    "encoder_tensors": 338,
+    "max_diff_vs_v17": 0.0,
+    "teacher_diff": 0.0,
+    "reload_diff": 0.0
+  },
+  "math_proof": {
+    "max_shift_loss_diff": 3.725290298461914e-09,
+    "max_grad_sum": 2.6193447411060333e-10,
+    "teacher_swap_diff": 0.0,
+    "centered_pred_swap_rel_diff": 0.5871487442248812,
+    "loss_swap_mean_abs_diff": 0.00036026228917762637,
+    "spatial_orig": {
+      "pred_spatial_var": 0.0037877976428717375,
+      "teacher_spatial_var": 0.06373259425163269,
+      "centered_cos": -0.0016049599507823586
+    },
+    "spatial_swap": {
+      "pred_spatial_var": 0.003433637320995331,
+      "teacher_spatial_var": 0.06373259425163269,
+      "centered_cos": -0.0009711407474242151
+    }
+  },
+  "arms": {
+    "u": {
+      "loss": {
+        "fine": 1.1148685216903687,
+        "deep_2": 1.226030945777893,
+        "filtered_2": 0.0,
+        "deep_3": 1.8560283184051514,
+        "filtered_3": 0.0357142873108387,
+        "band_local": 0.2947457432746887,
+        "deep": 2.1540451049804688,
+        "self_f": 0.18049661815166473,
+        "total": 2.3116140365600586
+      },
+      "loss_error": 0.0,
+      "grad_error": 0.0,
+      "controller": {
+        "s": {
+          "base": [
+            0.4970675113325924,
+            0.5802940340460461
+          ],
+          "aux": [
+            0.006183266348102203,
+            0.003259301638314497
+          ],
+          "effective": 0.5,
+          "ratios": [
+            0.006219745011623706,
+            0.002808319099534179
+          ],
+          "ema": -5.477595179601366,
+          "previous": 0.5,
+          "next_weight": 0.625
+        }
+      },
+      "spatial": {},
+      "median_ms": 74.64819999586325,
+      "peak_gib": 7.784297943115234,
+      "reserved_gib": 9.763671875
+    },
+    "j_xjepa": {
+      "loss": {
+        "fine": 1.1148685216903687,
+        "deep_2": 1.226030945777893,
+        "filtered_2": 0.0,
+        "deep_3": 1.8560283184051514,
+        "filtered_3": 0.0357142873108387,
+        "band_local": 0.2947457432746887,
+        "deep": 2.1540451049804688,
+        "self_f": 0.18049661815166473,
+        "total": 2.327075958251953,
+        "single": 2.3116140365600586,
+        "xjepa": 0.03092361055314541
+      },
+      "loss_error": 0.0,
+      "grad_error": 0.0,
+      "controller": {
+        "s": {
+          "base": [
+            0.4970675113325924,
+            0.5802940340460461
+          ],
+          "aux": [
+            0.006183266348102203,
+            0.003259301638314497
+          ],
+          "effective": 0.5,
+          "ratios": [
+            0.006219745011623706,
+            0.002808319099534179
+          ],
+          "ema": -5.477595179601366,
+          "previous": 0.5,
+          "next_weight": 0.625
+        },
+        "c": {
+          "layers": [
+            "entry",
+            "L0",
+            "L1",
+            "L2",
+            "L3"
+          ],
+          "active_layers": [
+            "L0",
+            "L1",
+            "L2",
+            "L3"
+          ],
+          "base": [
+            2.09193622880033,
+            1.6649192443098306,
+            1.1780245431464913,
+            0.49674761092373465,
+            0.5802746772681594
+          ],
+          "aux": [
+            0.013589289598001951,
+            0.012206765417711221,
+            0.01101882956354301,
+            0.0028056056683793667,
+            0.006150855575431686
+          ],
+          "effective": 0.5,
+          "ratios": [
+            0.0032480171744515966,
+            0.0036658731225043192,
+            0.004676825125439166,
+            0.002823974999257832,
+            0.005299951743878375
+          ],
+          "deepest_ratio": 0.005299951743878375,
+          "max_active_ratio": 0.005299951743878375,
+          "ema": -5.240055676586268,
+          "previous": 0.5,
+          "next_weight": 0.625
+        }
+      },
+      "spatial": {
+        "pred_spatial_var": 0.0038789939135313034,
+        "teacher_spatial_var": 0.06373259425163269,
+        "centered_cos": -0.0008889120072126389
+      },
+      "median_ms": 144.486949997372,
+      "peak_gib": 6.252941608428955,
+      "reserved_gib": 20.107421875
+    }
+  },
+  "commit": "3ccfa6b41a9949ebbf76c64abc86e9d88b326cd6",
+  "pytest": {
+    "passed": 84,
+    "failed": 0
+  },
+  "gpu_assignment": {
+    "j_xjepa": 1,
+    "u": 0
+  }
+}
