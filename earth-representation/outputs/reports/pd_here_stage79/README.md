@@ -1,15 +1,19 @@
-# PD-HERE Stage 79 实现、结果与审查归档（v2 / v2.1 / v3 / Joint v6–v14）
+# PD-HERE Stage 79 实现、结果与审查归档（v2 / v2.1 / v3 / Joint v6–v17）
 
-本目录归档 Stage 79 阶段（含早期 Stage 79 v2/v2.1 3K/4K 对比、Stage 79 v3 审查归档，以及重构后的 **Stage 79 Joint v6–v14** 完整源码、官方重建光谱曲线、第 0 步与短程训练实测 JSON 证据）。所有大体积 `.pt` 权重与本地训练缓存仅保存在本地，不随仓库推送。
+本目录归档 Stage 79 阶段（含早期 Stage 79 v2/v2.1 3K/4K 对比、Stage 79 v3 审查归档，以及重构后的 **Stage 79 Joint v6–v17** 完整源码、官方重建光谱曲线、第 0 步、短程与 14,000 步完整实测 JSON 证据）。所有大体积 `.pt` 权重与本地训练缓存仅保存在本地，不随仓库推送。
 
-> **当前状态（Joint v13–v14）**：
-> - **v13（移除 8 槽岭回归，统一 `1e-4` 主干峰值，`xband_integral` vs `single`）**：双臂 13/13 Gate 0 全通，但分别在第 1,050 / 1,350 步触发深层塌缩中止（熔断 EMA 均值 `53.63% / 54.79%`）；16 组反事实与 2,000 步验证运行（`q1 57.31%` / `q2 57.32%`）+ Codex 联合复核定位了四项 Stage 73B 机制缺口。
-> - **v14（补齐等可见率多尺度空谱掩蔽 + 条件化 `SelfLatentHead` 与 `L2[-1]` 梯度校准 + 单位 RMS `mask` 与共享动态重建核 + 浅深分层学习率，无塌缩跑满 4,000 步）**：
->   - **`v14 single`（4K）**：五任务均值升至 **`59.48%`**（较第 0 步 `+4.62`，为 Stage 76 以来最高），S1 `49.53` / NAIP `55.87` / S2 `73.86`（2K `75.00`） / **MADOS `58.53`（`+12.03`）** / HLS `59.62`；HLS 跨层冗余 $R^2(\mathrm{C0+C1}\to\mathrm{C2})$ 从 `q2` 的 `0.697` 降至 **`0.318`**，深层边际增益 **`+8.99 pp`**。
->   - **`v14 xband_integral`（4K）**：五任务均值 **`58.03%`**（`+4.02`），**S1 `55.99`（`+13.92`）** 领先 `single` `+6.46`，但 MADOS `48.54` 落后 `-9.99`（浅层有效秩被压缩）且步时/显存约 `2×`。
->   - **待决问题**：HLS 在两臂上仍较第 0 步跌 `-3.67 / -3.71`（未达预设 `≥62%`），暂不自动续训至 8,000 步，待先做 HLS 只读归因或确认续训。
+> **当前状态（Joint v15–v17）**：
+> - **v15（完整源跨观测前向 + 零锚定统一物理读出 `Response`）**：单臂 `j_cj` 跑满 14,000 步，4K 均值 **`60.88%`**（光学四项 `62.50%`，MADOS `59.27`），14K 回落至 **`59.33%`**（光学四项 `60.14%`）；诊断定位 `10×` 静态 `self_f` 梯度主导与单景非满格采样偏斜。
+> - **v16（双流解耦 4 档支持分层采样 + 独立多尺度中心化监督 + 在线双控制器 + WSD `4e-5 / 1e-4`）**：69 单测与 13/13 Gate 0 全通，覆盖 `17,301` 可用边 / `18` 跨载荷方向；双臂在 1,500 / 2,400 步触发深层塌缩熔断；11 组反事实消融钉死根因为 75% 空间空洞上的 `centered_errors` 零收缩、移除 FPN 锚定及热身期控制器提前更新。
+> - **v17（恢复四级 FPN 物理读出 + 直接每格 `deep_2/deep_3` + 轻 `0.10×band_local` + 热身期冻结控制器，双卡 `P-U` vs `P-J` 零坍缩跑满 14,000 步）**：
+>   - **`v17_u`（纯单景 `P-U`）**：4K 五任务均值 **`60.95%`**（光学 `63.02%`）→ **14K 升至 `63.09%`（较第 0 步 `+9.18`）、光学四项 `63.60%`（超过同预算 Baseline 9 的 `63.41%`）**；S1 `61.05` / NAIP `56.75` / S2 `74.29` / MADOS `57.55` / HLS `65.81`；S2 `C2` 景内光谱差 $R^2$ 达 **`0.713 / 0.719`**。
+>   - **`v17_j_cj`（完整跨观测 `P-J`）**：4K 五任务均值 **`60.98%`**（S1 `54.74`、HLS `64.33` 均优于 `u`），14K 回落至 **`57.98%`**（光学 `58.38%`，落后 `v17_u` `-5.11`）；实测显示其深层站间能量占比（`between%`）放大且 HLS 14K `C3` 线性探针 `train/val` 落差达 `+20.08 pp`（`v17_u` 仅 `+3.53 pp`）。
 
 ## 核心文档与证据索引
+- **Stage 79 Joint v15–v17 演进、坍缩修复与 14,000 步双臂对照报告**：[`docs/PD_HERE_Stage79/STAGE79_JOINT_V15_V17_REPORT.md`](../../../docs/PD_HERE_Stage79/STAGE79_JOINT_V15_V17_REPORT.md)
+- **Joint v17 结构化实测归档（Gate 0 + 双臂 `u`/`j_cj` 4K/14K 分层验证与诊断 + `h1_summary.json` + `history_summary.json` + `trajectory_and_hls_gap.json`）**：[`joint_v17/`](joint_v17/) · [`joint_v17/s79joint_v17_u/`](joint_v17/s79joint_v17_u/) · [`joint_v17/s79joint_v17_j_cj/`](joint_v17/s79joint_v17_j_cj/) · [`joint_v17/trajectory_and_hls_gap.json`](joint_v17/trajectory_and_hls_gap.json)
+- **Joint v16 结构化实测归档（Gate 0 + 采样规划 + 双臂熔断前完整 `history.json`）**：[`joint_v16/`](joint_v16/) · [`joint_v16/delivery_report.json`](joint_v16/delivery_report.json)
+- **Joint v15 结构化实测归档（Gate 0 + 4K/8K/14K 验证与诊断 + `h1_summary.json` + `history_summary.json`）**：[`joint_v15/`](joint_v15/) · [`joint_v15/s79joint_v15_single_4k/`](joint_v15/s79joint_v15_single_4k/)
 - **Stage 79 Joint v13–v14 塌缩归因、机制重构与 4,000 步双臂实测报告**：[`docs/PD_HERE_Stage79/STAGE79_JOINT_V13_V14_REPORT.md`](../../../docs/PD_HERE_Stage79/STAGE79_JOINT_V13_V14_REPORT.md)
 - **Joint v14 结构化实测归档（双臂 Gate 0 + 2K/4K 验证与诊断 + `history.json` + HLS/MADOS 跨层诊断）**：[`joint_v14/`](joint_v14/) · [`joint_v14/s79joint_v14_single_llrd_4k/`](joint_v14/s79joint_v14_single_llrd_4k/) · [`joint_v14/s79joint_v14_xband_int_llrd_4k/`](joint_v14/s79joint_v14_xband_int_llrd_4k/) · [`joint_v14/hls_mados_diagnostics.json`](joint_v14/hls_mados_diagnostics.json)
 - **Joint v13 结构化实测归档（双臂 Gate 0 + 500/熔断验证与历史 + `q1`/`q2` 2K 机制验证）**：[`joint_v13/`](joint_v13/) · [`joint_v13/s79joint_v13_single_1e4_8k/`](joint_v13/s79joint_v13_single_1e4_8k/) · [`joint_v13/s79joint_v13_xband_int_1e4_8k/`](joint_v13/s79joint_v13_xband_int_1e4_8k/) · [`joint_v13/proof_runs/`](joint_v13/proof_runs/)
