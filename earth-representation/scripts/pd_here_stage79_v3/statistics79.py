@@ -28,7 +28,7 @@ def collect():
     save(
         DEST / "availability.json",
         {
-            "version": 17,
+            "version": 18,
             "manifest": sha(OUT / "manifest.json"),
             "empty": sorted(bad),
             "grid": grid,

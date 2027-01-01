@@ -44,13 +44,13 @@ def signature(arch="base", entry_mode="single"):
     return {
         "lock": lock(),
         "availability": sha(DEST / "availability.json"),
-        "format": 17,
+        "format": 18,
         "index": sha(DEST / "index.json"),
         "arch": arch,
         "entry_mode": entry_mode,
         "contract": contract(arch, entry_mode),
         "fixed_panels": {p: panel_hash(p) for p in ("S2_MSI", "S1_SAR", "L8_TIRS")},
-        "budget": [BS, 250, 500, 999, 1000, 1999, 4e-5, 1e-4],
+        "budget": [BS, 10, 12000, 250, 14000, 16000, 4e-5, 1e-4, 3.0],
         "legacy": legacy_hashes(),
         "census": sha(DEST / "census.json"),
         "code": {
@@ -59,6 +59,7 @@ def signature(arch="base", entry_mode="single"):
                 *base.glob("*.py"),
                 *base.parent.glob("*stage79_v3.py"),
                 base.parent / "gate79_v3.py",
+                base.parent / "joint18.py",
                 base.parent / "eval_eo_scorecard.py",
                 *sorted((base.parent / "eo_scorecard").glob("*.py")),
                 base.parent / "pd_here_stage76/model.py",
@@ -338,7 +339,7 @@ def checkpoint(path, net, opt, i, args, history):
     tmp = path.with_suffix(".tmp")
     torch.save(
         {
-            "version": 17,
+            "version": 18,
             "signature": signature(args["arch"], args["entry_mode"]),
             "step": i,
             "config": args,
@@ -357,7 +358,7 @@ def checkpoint(path, net, opt, i, args, history):
 
 def restore(path, net, opt, args, prefix, fork=False):
     ck = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
-    assert ck.get("version") == 17 and ck["signature"] == signature(
+    assert ck.get("version") == 18 and ck["signature"] == signature(
         args["arch"], args["entry_mode"]
     )
     old = ck["config"]
@@ -481,7 +482,10 @@ def validate_card(folder):
 
 
 def partitions():
-    return {p.name: sha(p) for p in sorted((DEST / "partitions").glob("*.json"))}
+    from .data import V17
+
+    base = V17 if DEST.name == "stage79_joint_v18" else DEST
+    return {p.name: sha(p) for p in sorted((base / "partitions").glob("*.json"))}
 
 
 def require_gate(mode, seed, arch="base", entry_mode="single"):
@@ -493,7 +497,7 @@ def require_gate(mode, seed, arch="base", entry_mode="single"):
         raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
     gate = read(result)
     if not (
-        gate.get("version") == 17
+        gate.get("version") == 18
         and gate.get("passed") is True
         and gate.get("updates") == 0
         and gate["descriptor"] == mode
@@ -510,75 +514,103 @@ def require_gate(mode, seed, arch="base", entry_mode="single"):
     return folder
 
 
-def run(name, stop_at, init_prefix, resume, fork_decay_from=None, **args):
-    checked = require_gate(
-        args["desc_mode"], args["seed"], args["arch"], args["entry_mode"]
+def fork_v17_from(path, net, opt):
+    from .calibration import pinned, ORIGIN
+
+    if path.resolve() != ORIGIN.resolve():
+        raise ValueError("Only the U 12K checkpoint is approved")
+    ck = pinned(path)
+    config = ck["config"]
+    assert all(
+        config[k] == v
+        for k, v in dict(
+            arch="base", entry_mode="single", desc_mode="phys", pair_mode="u", seed=73
+        ).items()
     )
-    assert (
-        Path(name).name == name
-        and name.startswith("s79joint_")
-        and not name.startswith("s79joint_ep00_")
-        and sum(map(bool, [resume, init_prefix, fork_decay_from])) <= 1
+    net.load_state_dict(ck["net"], strict=True)
+    opt.load_state_dict(ck["opt"])
+    for group in opt.param_groups:
+        assert group["active"]
+        for p in group["params"]:
+            p.requires_grad_(True)
+    net.monitor = ck["monitor"]
+    assert net.monitor["controller"]["lambda_s"] == 3.0
+    torch.set_rng_state(ck["cpu"])
+    torch.cuda.set_rng_state(ck["cuda"])
+    random.setstate(ck["random"])
+    return ck["step"], ck["history"]
+
+
+def readout18():
+    from .calibration import CAL, META, digest
+    from .model import FrozenReadout
+
+    meta = read(META)
+    assert digest(CAL) == meta["calibration_sha"] and meta["version"] == 18
+    state = torch.load(CAL, map_location="cpu", weights_only=True)
+    assert state["site_fold"] == meta["site_fold"]
+    return FrozenReadout(state).cuda(), meta
+
+
+def diagnostic18(net, m):
+    single = layer_norms(net, m["single"] - 3 * m["self_f"])
+    return {
+        k: [a / max(b, 1e-12) for a, b in zip(layer_norms(net, x), single)]
+        for k, x in [("self_ratio", 3 * m["self_f"]), ("aux_raw_ratio", m["aux"])]
+    }
+
+
+def run(name, fork_v17_from_path, resume=False, stop_at=16000, **args):
+    from .model import forward18
+    from .sampling import SiteStreams
+    from .calibration import META, digest
+
+    if not __debug__:
+        raise RuntimeError("Assertions required")
+    gate = read(DEST / "preflight.json")
+    assert gate["version"] == 18 and gate["updates"] == 0 and gate["passed"] is True
+    assert gate["signature"] == signature() and gate["metadata_sha"] == digest(META)
+    assert gate["partitions"] == partitions() and len(partitions()) == 10
+    assert Path(name).name == name and name.startswith("s79joint_v18_")
+    assert bool(resume) != bool(fork_v17_from_path)
+    assert args["pair_mode"] in ("j_fix", "u_eq")
+    total, decay, end = 16000, 2000, stop_at
+    args.update(
+        arch="base",
+        entry_mode="single",
+        desc_mode="phys",
+        seed=73,
+        execution="graph",
+        total_steps=total,
+        decay_steps=decay,
+        metadata_sha=gate["metadata_sha"],
+    )
+    torch.use_deterministic_algorithms(True)
+    torch.manual_seed(73)
+    random.seed(73)
+    d = Inputs()
+    stats, bad = frozen()
+    panel = fixed(d, stats, bad)
+    net = Model(False).cuda().train()
+    opt = optim(net)
+    ref, meta = readout18()
+    streams = SiteStreams(
+        d, read(DEST / "availability.json")["grid"], meta["site_fold"]
     )
     folder = DEST / name
     folder.mkdir(exist_ok=resume)
-    if fork_decay_from:
-        ck = torch.load(
-            fork_decay_from, map_location="cpu", weights_only=True, mmap=True
-        )
-        if ck.get("version") != 17 or not args.get("decay_steps"):
-            raise ValueError("v17 fork requires explicit decay length")
-        args["total_steps"] = ck["step"] + args["decay_steps"]
-        del ck
-    total = args["total_steps"]
-    decay = args["decay_steps"] = decay_length(total, args.get("decay_steps"))
-    end = total if stop_at is None else stop_at
-    mode = args["pair_mode"]
-    assert 0 < end <= total and total > 500
-    torch.use_deterministic_algorithms(True)
-    torch.manual_seed(args["seed"])
-    random.seed(args["seed"])
-    d = Inputs()
-    d.use_ids = args["desc_mode"] == "id"
-    d.exclude = args["exclude_same_sat_landsat"]
-    stats, bad = frozen()
-    net = (
-        Model(True, args["desc_mode"], args["arch"], args["entry_mode"]).cuda().train()
-    )
-    if not (resume or init_prefix or fork_decay_from):
-        # Start from the exact encoder evaluated at step zero.
-        gated = torch.load(
-            checked / "ema_0.pt", map_location="cpu", weights_only=True, mmap=True
-        )
-        net.encoder.load_state_dict(gated["encoder"], strict=True)
-        net.teacher.load_state_dict(gated["encoder"], strict=True)
-        del gated
-    opt = optim(net)
-    schedule(opt, 0, total)
-    panel = fixed(d, stats, bad)
-    net.monitor = dict(
-        hash=panel.panel_hash,
-        mode=args["desc_mode"],
-        wide=args["arch"] == "scratch_wide",
-        base=diagnose(net.encoder, panel),
-        epochs=[],
-        controller=controller(),
-        exposure={},
-    )
     path = folder / "resume.pt"
+    net.monitor = dict(hash=panel.panel_hash)
     i, h = (
-        restore(
-            fork_decay_from or init_prefix or path,
-            net,
-            opt,
-            args,
-            bool(init_prefix),
-            bool(fork_decay_from),
-        )
-        if (resume or init_prefix or fork_decay_from)
-        else (0, [])
+        restore(path, net, opt, args, False)
+        if resume
+        else fork_v17_from(fork_v17_from_path, net, opt)
     )
-    accel = GraphAccel(net) if args["execution"] == "graph" else None
+    assert i >= 12000 and i < end <= total and net.monitor["hash"] == panel.panel_hash
+    if not resume:
+        net.monitor["exposure"] = {}
+    accel = GraphAccel(net, pair_size=10)
+    mode = args["pair_mode"]
 
     def snap():
         export_encoder(net.teacher, folder / f"ema_{i}.pt", stats, i)
@@ -619,22 +651,12 @@ def run(name, stop_at, init_prefix, resume, fork_decay_from=None, **args):
     span, rem = divmod(len(d.m["train"]), BS)
     if rem or not span:
         raise ValueError("Training sites must fill complete batches")
-    streams = Streams(
-        d,
-        read(DEST / "availability.json")["grid"],
-        mode != "u",
-        args["seed"],
-        latent=mode == "j_cj",
-    )
-    ctrl = net.monitor["controller"]
     counts = net.monitor["exposure"]
     while i < end:
         ep = i // span
         rows = streams.single(ep)
         tasks = [(j, j % span) for j in range(i, min(end, (ep + 1) * span))]
-        pair_rows = {
-            j: streams.pairs(j - 1001) for j, _ in tasks if mode != "u" and j > 1000
-        }
+        pair_rows = {j: streams.pairs(j - 12000) for j, _ in tasks}
         for j, b in prefetch_batches(
             d,
             rows,
@@ -642,20 +664,16 @@ def run(name, stop_at, init_prefix, resume, fork_decay_from=None, **args):
             tasks,
             bs=BS,
             pair_rows=pair_rows,
-            cross_fn=lambda j: weights(j, mode)[1] > 0,
-            cross_latent_fn=lambda j: mode == "j_cj",
+            cross_fn=lambda j: True,
+            cross_latent_fn=lambda j: False,
         ):
             assert i == j
             schedule(opt, i, total, decay)
-            sf, cf = weights(i, mode)
-            ws = 2 * sf * ctrl["lambda_s"]
-            wc = 2 * cf * ctrl["lambda_c"] if mode == "j_cj" else 0.0
-            sample = i % 50 == 1 and control_ready(i, ws, wc, total - decay)
+            sample = i % 50 == 1
             opt.zero_grad(set_to_none=True)
-            m = net(
-                b, ws, 0.5 if cf else 0.0, None if sample else accel, cross_scale=wc
-            )
-            diag = measure(net, m, ctrl, i, ws, wc, total - decay) if sample else {}
+            weight = meta["lambda_aux"] * min(1.0, (i - 11999) / 250)
+            m = forward18(net, b, ref, mode, weight, None if sample else accel)
+            diag = diagnostic18(net, m) if sample else {}
             for k in b.ids:
                 counts[k] = counts.get(k, 0) + 1
             if (
@@ -683,8 +701,8 @@ def run(name, stop_at, init_prefix, resume, fork_decay_from=None, **args):
                 dict(
                     step=i,
                     coverage=coverage(d, getattr(b, "paired", b)),
-                    lambda_s=ws,
-                    lambda_c=wc,
+                    lambda_s=3.0,
+                    lambda_aux=weight,
                     grad=diag,
                     **{k: float(z.detach()) for k, z in m.items()},
                 )
@@ -699,6 +717,7 @@ def run(name, stop_at, init_prefix, resume, fork_decay_from=None, **args):
                 4000,
                 8000,
                 12000,
+                13000,
                 14000,
                 end,
             ):
@@ -750,9 +769,19 @@ def run(name, stop_at, init_prefix, resume, fork_decay_from=None, **args):
                     if reason:
                         fail(reason)
 
-            if i in (500, 2000, 3000, 4000, 8000, 12000, 14000, total):
+            if i in (500, 2000, 3000, 4000, 8000, 12000, 13000, 14000, total):
                 snap()
-            if i % 750 == 0 or i in (500, 2000, 3000, 4000, 8000, 12000, 14000, end):
+            if i % 750 == 0 or i in (
+                500,
+                2000,
+                3000,
+                4000,
+                8000,
+                12000,
+                13000,
+                14000,
+                end,
+            ):
                 checkpoint(path, net, opt, i, args, h)
         save(folder / "history.json", h)
         save(

@@ -427,7 +427,7 @@ def check(mode="phys", seed=73, arch="base", entry_mode="single"):
     folder.mkdir(exist_ok=True, parents=True)
     path = folder / "preflight.json"
     report = {
-        "version": 17,
+        "version": 18,
         "arch": arch,
         "entry_mode": entry_mode,
         "updates": 0,
@@ -438,7 +438,7 @@ def check(mode="phys", seed=73, arch="base", entry_mode="single"):
     save(path, report)
     torch.use_deterministic_algorithms(True)
     c = read(DEST / "census.json")
-    assert c["version"] == 17 and c["index"] == sha(DEST / "index.json")
+    assert c["version"] == 18 and c["index"] == sha(DEST / "index.json")
     assert c["lock"] == lock() and c["geometry"] == sha(
         Path(__file__).with_name("geometry.py")
     )

@@ -210,6 +210,10 @@ class _ScaledSwinStage(nn.Module):
 
 
 class GraphAccel(LegacyGraph):
+    def __init__(self, net, pair_size=None):
+        super().__init__(net)
+        self.pair_size = pair_size
+
     def student_backbone(self, h, cond=None, slot=0):
         n = h.size(0)
         training = self.net.encoder.training
@@ -246,7 +250,9 @@ class GraphAccel(LegacyGraph):
             if fn is None:
                 with _no_gc():
                     sx0 = torch.zeros_like(h, requires_grad=h_grad)
-                    sx1 = torch.zeros_like(h, requires_grad=h_grad)
+                    sx1 = h.new_zeros(
+                        (self.pair_size or n, *h.shape[1:]), requires_grad=h_grad
+                    )
                     with self._capture_rng():
                         fn0, fn1 = torch.cuda.make_graphed_callables(
                             (
@@ -256,7 +262,9 @@ class GraphAccel(LegacyGraph):
                             ((sx0,), (sx1,)),
                         )
                     self._stu_graphs[(n, training, h_grad, bb_grad, 0)] = fn0
-                    self._stu_graphs[(n, training, h_grad, bb_grad, 1)] = fn1
+                    self._stu_graphs[
+                        (self.pair_size or n, training, h_grad, bb_grad, 1)
+                    ] = fn1
                 fn = self._stu_graphs[key]
             return list(fn(h))
         mod_grad = any(
@@ -957,3 +965,77 @@ class Model(nn.Module):
                 total = total + cross_scale * losses["cross_f"]
         losses["total"] = total
         return losses
+
+
+def local18(error, weight, idx, bs):
+    """Per-channel area centering, then equal channels and equal sources."""
+    mass = sum_by(weight, idx, bs)
+    count = sum_by((weight > 0).float(), idx, bs)
+    valid = (count >= 2) & (mass.square() >= 1.8 * sum_by(weight.square(), idx, bs))
+    pi = weight / mass[idx].clamp_min(1e-12)
+    residual = error - sum_by(error * pi, idx, bs)[idx]
+    loss = F.smooth_l1_loss(
+        residual, torch.zeros_like(residual), beta=0.1, reduction="none"
+    )
+    return sum_by(loss * pi, idx, bs), valid
+
+
+class FrozenReadout(nn.Module):
+    def __init__(self, state):
+        super().__init__()
+        self.operator = Operator("phys")
+        self.operator.load_state_dict(state["ref_operator"])
+        self.register_buffer(
+            "matrix", torch.stack([state["B_A"], state["B_B"]]).float()
+        )
+        self.requires_grad_(False).eval()
+
+    @torch.no_grad()
+    def weights(self, raw, fold):
+        d = self.operator(raw)
+        return torch.bmm(d, self.matrix[1 - fold].transpose(1, 2))
+
+    def forward(self, b, h, arm):
+        t = b.cross
+        bs = len(b.ids)
+        z = area_read(h.float(), t.mapping[1], t.count)
+        src = t.idx[:, 0]
+        if arm == "j_fix":
+            w = self.weights(t.raw, b.fold[src])[:, 0]
+            error = (z[t.source] * w[t.group]).sum(-1) - transform(
+                t.y, *t.scale[t.group].unbind(-1)
+            )
+            vals, valid = local18(error, t.weight, t.group, len(src))
+            scores = sum_by(vals * valid, src, bs) / sum_by(
+                valid.float(), src, bs
+            ).clamp_min(1)
+        elif arm == "u_eq":
+            # All channels share one QA intersection and one cell map per site.
+            first = t.idx[:, 1][t.group] == 0
+            owner = src[t.group[first]]
+            rows = t.source[first]
+            w = self.weights(b.raw, b.fold)
+            e = (z[rows, None, :] * w[owner]).sum(-1) - transform(
+                b.own[rows], *b.scale[owner].unbind(-1)
+            )
+            vals, valid = local18(e, t.weight[first, None], owner, bs)
+            active = b.qa.any((1, 3))
+            scores = (vals * active).sum(1) / active.sum(1).clamp_min(1) * valid[:, 0]
+        else:
+            raise ValueError(arm)
+        return scores.sum() / bs
+
+
+def forward18(net, b, ref, arm, weight, accel=None):
+    m = net(b, sf=3.0, cf=0.0, cross_scale=0.0, accel=accel)
+    assert not {"cross_f", "cross_y", "value_mean"}.intersection(m)
+    p = b.paired
+    if accel is None:
+        h = net.encoder(p, True)[0][2]
+    else:
+        token, _ = net.encoder.tokens(p, True)
+        h = accel.student_backbone(token, slot=1)[2]
+    m["single"] = m["total"]
+    m["aux"] = ref(p, h, arm)
+    m["total"] = m["single"] + weight * m["aux"]
+    return m

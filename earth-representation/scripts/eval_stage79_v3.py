@@ -1,4 +1,4 @@
-"""Joint v17 entry: scorecard via official adapter API, or H1/probe for a run."""
+"""Joint v18 entry: scorecard via official adapter API, or H1/probe for a run."""
 
 import gc
 import os
@@ -27,6 +27,15 @@ if __name__ == "__main__":
     from torch.nn import functional as F
 
     torch.set_num_threads(1)
+    if mode == "v18-probe":
+        import argparse
+        from pd_here_stage79_v3.probe18 import run
+
+        parser = argparse.ArgumentParser()
+        for key in ("ckpt", "calibration", "out"):
+            parser.add_argument("--" + key, required=True, type=Path)
+        run(**vars(parser.parse_args()))
+        sys.exit(0)
 
     def _safe_try_pin_gpu(lvs, device, max_bytes=10 * 1024**3):
         """Cap pinned VRAM so Windows WDDM never spills tensors into shared system RAM."""

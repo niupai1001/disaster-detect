@@ -344,7 +344,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 17 and meta["step"] == 0
+    assert meta["version"] == 18 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -425,7 +425,7 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
-        "version": 17,
+        "version": 18,
         "arch": "base",
         "entry_mode": "single",
         "passed": True,
@@ -820,7 +820,7 @@ def test_exclusion_and_h1_rows(monkeypatch):
     assert {r["dt_days"] for r in report["records"]} == {0, 1}
 
 
-@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
 def test_legacy_cannot_load(tmp_path, legacy):
     ck = tmp_path / "old.pt"
     torch.save(
@@ -1730,7 +1730,109 @@ def test_v17_resume_and_fork(tmp_path, monkeypatch):
     with pytest.raises(AssertionError):
         runtime.restore(path,net,opt,dict(cfg,total_steps=5000,decay_steps=1000),False,True)
     old=torch.load(path,weights_only=True)
-    for version in (15,16):
+    for version in (15,16,17):
         torch.save(dict(old,version=version),path)
         with pytest.raises(AssertionError):
             runtime.restore(path,net,opt,cfg,False)
+
+def test_v18_centered_gradient_and_filter():
+    from pd_here_stage79_v3.model import local18
+
+    x = torch.tensor(
+        [0.2, 0.0, -0.5, 0.1, 0.3], dtype=torch.float64, requires_grad=True
+    )
+    w = torch.tensor([1.0, 2.0, 3.0, 1.0, 10.0], dtype=x.dtype)
+    g = torch.tensor([0, 0, 0, 1, 1])
+    loss, ok = local18(x, w, g, 2)
+    assert ok.tolist() == [True, False]
+    (loss * ok).sum().backward()
+    assert x.grad.sum().abs() < 1e-12 and not x.grad[-2:].any() and x.grad.norm() > 0
+
+
+def test_v18_probe_whitelist():
+    from pd_here_stage79_v3.probe18 import candidates, allowed
+
+    for k in ("L8_TIRS", "L9_TIRS2", "VIIRS_LST"):
+        with pytest.raises(ValueError):
+            list(candidates(None, ["no load"], k))
+    assert allowed("S2_MSI", "S1_SAR") and allowed("S2_MSI", "SLSTR_LST")
+
+
+def test_v18_frozen_readout_common_cells():
+    from pd_here_stage79_v3.model import FrozenReadout, Operator
+    from pd_here_stage79_v3.data import matched
+
+    # Source and target are identical, with unequal QA across channels.
+    v = view(n=64)
+    v.q[0, 0, 0] = False
+    d = NS(
+        obs={
+            "a": dict(sensor_row("S2_MSI"), site_id="s"),
+            "b": dict(sensor_row("L8_OLI"), site_id="s"),
+        },
+        site_fold={"s": 0},
+        get=lambda k: v,
+    )
+    p = bundle(d, [("a", [("b", 20)])], REFERENCES, None, "cpu", training_pair=True)
+    t = p.cross
+    assert torch.equal(p.own[t.source, t.idx[t.group, 1]], t.y)
+    ref = FrozenReadout(
+        dict(
+            B_A=torch.zeros(512, 128),
+            B_B=torch.randn(512, 128) * 0.01,
+            ref_operator=Operator("phys").state_dict(),
+        )
+    )
+    z = torch.randn(1, 196, 512, requires_grad=True)
+    a, b = (ref(p, z, k) for k in ("u_eq", "j_fix"))
+    torch.testing.assert_close(a, b)
+    a.backward()
+    assert z.grad.norm() > 0 and all(
+        not w.requires_grad and w.grad is None for w in ref.parameters()
+    )
+    assert "matrix" in dict(ref.named_buffers()) and ref.matrix.grad is None
+
+
+def test_v18_real_split_and_sampling():
+    from pd_here_stage79_v3.calibration import META, split
+    from pd_here_stage79_v3.data import DEST, read, Inputs
+    from pd_here_stage79_v3.sampling import SiteStreams, PAIRS
+
+    if not META.exists():
+        pytest.skip("needs real calibration")
+    d = Inputs()
+    m = split(d)
+    assert m["site_fold"] == read(META)["site_fold"] and not m["shared_parent_products"]
+    grid = read(DEST / "availability.json")["grid"]
+    a, b = [SiteStreams(d, grid, m["site_fold"]) for _ in range(2)]
+    assert a.single(80) == b.single(80)
+    assert set(m["excluded"]).isdisjoint(d.obs[k]["site_id"] for k in a.grid)
+    for i in range(150):
+        rows = a.pairs(i)
+        assert rows == b.pairs(i)
+        assert len({d.obs[k]["site_id"] for k, _ in rows}) == 10
+        assert all(
+            (d.obs[x]["payload"], d.obs[y]["payload"]) in PAIRS for x, ((y, g),) in rows
+        )
+
+
+def test_v18_gate_replay_and_fork():
+    from pd_here_stage79_v3.data import DEST, read
+    from pd_here_stage79_v3.calibration import ORIGIN
+
+    with pytest.raises(ValueError):
+        runtime.fork_v17_from(ORIGIN.with_name("step_14000.pt"), None, None)
+    if not (DEST / "preflight.json").exists():
+        pytest.skip("needs real v18 gate")
+    evidence = read(DEST / "preflight.json")
+    assert evidence["origin"]["max_diff"] == 0 and evidence["origin"]["rng"]
+    assert (
+        evidence["origin"]["model_tensors"] >= 393
+        and evidence["origin"]["adam_states"] > 0
+    )
+    for arm in ("j_fix", "u_eq"):
+        assert (
+            evidence["arms"][arm]["loss_error"]
+            == evidence["arms"][arm]["grad_error"]
+            == 0
+        )

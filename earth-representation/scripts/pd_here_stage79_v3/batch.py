@@ -70,6 +70,8 @@ def transfer(b, device="cuda"):
     if b.x.device.type == str(device):
         return b
     _transfer_scene(b, device)
+    if hasattr(b, "own"):
+        b.own, b.fold = b.own.to(device), b.fold.to(device)
     if hasattr(b, "paired"):
         b.paired = transfer(b.paired, device)
     if hasattr(b, "drop"):
@@ -127,19 +129,20 @@ def bundle(
     if not cross:
         return b
     if pair_rows is not None:
-        if len(pair_rows) != len(rows):
+        if not pair_rows:
             raise ValueError("Unbalanced stream batch")
         b.paired = bundle(
             d, pair_rows, stats, None, device, True, cross_latent, training_pair=True
         )
-        if len(set(a for a, _ in b.paired.loaded)) != len(rows):
+        if len(set(a for a, _ in b.paired.loaded)) != len(pair_rows):
             raise ValueError("Empty or duplicate pair source")
         supported = b.paired.matched | set(
             getattr(getattr(b.paired, "latent", None), "keys", ())
         )
-        if len({a for a, _ in supported}) != len(rows):
+        if len({a for a, _ in supported}) != len(pair_rows):
             raise ValueError("Pair source has no usable supervision")
         return b
+    own = []
     groups = []
     labels = []
     scales = []
@@ -184,11 +187,23 @@ def bundle(
                     latent_rows.append((i, dest, v, maps))
             if v.unit == "dn":
                 continue  # no reference in physical units
-            for j, c, y in matched(views[i], v, views[i].q, g):
+            src = views[i]
+            if training_pair and hasattr(d, "site_fold"):
+                # One intersection per pair, independent of the supervised channel.
+                src = replace(src, q=src.q.all(0).expand_as(src.q))
+                v = replace(v, q=v.q.all(0).expand_as(v.q))
+            for j, c, y in matched(src, v, src.q, g):
                 b.matched.add((a, dest))
                 if v_scales is None:
                     v_scales = params(v, v.q, stats)
                 if c not in cells:
+                    if training_pair and hasattr(d, "site_fold"):
+                        own.append(
+                            F.pad(
+                                c.read(src.x, 0, True),
+                                (0, b.x.shape[2] - len(src.bands)),
+                            )
+                        )
                     cells[c] = offset
                     for lv, side in enumerate((28, 14, 7)):
                         rr, col, w = c._mapping(side, 0, False)
@@ -282,6 +297,11 @@ def bundle(
             raw=physical(targets, metadata, device, identity=identity),
             mapping=[tuple(cat(parts) for parts in zip(*m)) for m in mappings],
         )
+    if own:
+        b.own = cat(own)
+        b.fold = torch.tensor(
+            [d.site_fold[d.obs[k]["site_id"]] for k in ids], device=device
+        )
     return b
 
 
@@ -338,7 +358,7 @@ def prefetch_batches(
 
 def frozen():
     f = read(DEST / "availability.json")
-    if f.get("version") != 17 or f["manifest"] != sha(OUT / "manifest.json"):
+    if f.get("version") != 18 or f["manifest"] != sha(OUT / "manifest.json"):
         raise ValueError("Availability check belongs to another split")
     return REFERENCES, set(f["empty"])
 

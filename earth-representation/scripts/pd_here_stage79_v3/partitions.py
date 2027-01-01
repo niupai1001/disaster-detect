@@ -4,7 +4,16 @@ from pathlib import Path
 import csv, json, hashlib
 import torch
 import numpy as np
-from .descriptors import audit_processing, layout_counts, bind, S2, S30, MADOS, NAIP, hls
+from .descriptors import (
+    audit_processing,
+    layout_counts,
+    bind,
+    S2,
+    S30,
+    MADOS,
+    NAIP,
+    hls,
+)
 from .data import DEST, ROOT, save
 
 RAW = ROOT / "data/raw"
@@ -16,6 +25,25 @@ def cache(task, split):
     if split not in ("train", "val"):
         raise ValueError("forbidden partition")
     root = DEST / "partitions"
+    from .data import V17
+
+    if DEST.name == "stage79_joint_v18":
+        path = V17 / "partitions" / f"{task}_{split}.pt"
+        if path.parent != V17 / "partitions" or task not in {
+            "hls",
+            "mados",
+            "sen1floods11_s1",
+            "sen1floods11_s2",
+            "chesapeake_naip",
+        }:
+            raise ValueError(task)
+        a = json.loads(path.with_suffix(".json").read_bytes())
+        if (a["version"], a["task"], a["split"]) != (17, task, split):
+            raise ValueError("partition metadata")
+        with path.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != a["sha"]:
+                raise ValueError("partition digest")
+        return torch.load(path, map_location="cpu", weights_only=True, mmap=True)
     root.mkdir(parents=True, exist_ok=True)
     path = root / f"{task}_{split}.pt"
     sources = {}
@@ -99,9 +127,7 @@ def cache(task, split):
                     )
                     if set(keys) != set((*S2, "B01", "B09", "B10")):
                         raise ValueError(desc)
-                    x = bound(
-                        raw, "S2_MSI_FAMILY", keys, "reflectance", 10, "L1C", S2
-                    )
+                    x = bound(raw, "S2_MSI_FAMILY", keys, "reflectance", 10, "L1C", S2)
                     x = np.nan_to_num(x).astype("e").astype("f") / 10000
                     q = None
                 yield x, read(folder / "LabelHand" / l)[0], f.split("_")[0], q

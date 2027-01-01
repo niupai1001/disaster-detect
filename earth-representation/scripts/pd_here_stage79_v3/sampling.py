@@ -154,3 +154,101 @@ class Streams:
             },
             qa_canvas=sum(c * self.grid[k][1] for k, c in counts.items()) / max(n, 1),
         )
+
+
+PAIRS = {
+    k
+    for a, b in [
+        ("S2_MSI", "S1_SAR"),
+        ("S2_MSI", "L8_OLI"),
+        ("S2_MSI", "L9_OLI2"),
+        ("OLCI_EFR", "SLSTR_LST"),
+        ("SLSTR_LST", "VIIRS_LST"),
+        ("CB4A_MUX", "S1_SAR"),
+        ("S1_SAR", "VIIRS_LST"),
+        ("S2_MSI", "SLSTR_LST"),
+    ]
+    for k in ((a, b), (b, a))
+}
+
+
+class SiteStreams(Streams):
+    """v18: identical indexed exposures for both continuation arms."""
+
+    def __init__(self, d, grid, folds, seed=73):
+        from .data import read, DEST
+
+        grid = {k: v for k, v in grid.items() if d.obs[k]["site_id"] in folds}
+        super().__init__(d, grid, False, seed)
+        d.site_fold = folds
+        d.exclude = True
+        bad = set(map(tuple, read(DEST / "index.json")["no_value"]))
+        self.sites = defaultdict(lambda: defaultdict(list))
+        for s in sorted(folds):
+            for a, b, g in d.m["eligible"][s]:
+                key = (d.obs[a]["payload"], d.obs[b]["payload"])
+                if (
+                    key in PAIRS
+                    and a in grid
+                    and b in grid
+                    and (a, b) not in bad
+                    and eligible(d.obs[a], d.obs[b], True)
+                ):
+                    self.sites[s][key].append((a, [(b, g)]))
+        assert set().union(*(set(x) for x in self.sites.values())) == PAIRS
+        self.position = 0
+        self.iterator = self._pairs()
+
+    def _pairs(self):
+        rng = random.Random(self.seed + 180)
+        cycles = {}
+        for s, dirs in self.sites.items():
+            keys = list(sorted(dirs))
+            rng.shuffle(keys)
+            cycles[s] = deque(keys)
+            for edges in dirs.values():
+                rng.shuffle(edges)
+        idx = Counter()
+        batch = []
+        used = set()
+        while True:
+            sites = sorted(self.sites)
+            rng.shuffle(sites)
+            sites.sort(key=lambda s: s in used)
+            for s in sites:
+                q = cycles[s]
+                k = q[0]
+                q.rotate(-1)
+                edges = self.sites[s][k]
+                batch.append(edges[idx[s, k] % len(edges)])
+                idx[s, k] += 1
+                used.add(s)
+                if len(batch) == 10:
+                    assert len(used) == 10
+                    yield batch
+                    batch = []
+                    used = set()
+
+    def plan(self):
+        import statistics
+
+        by = defaultdict(Counter)
+        total = Counter()
+        edges = set()
+        for i in range(4000):
+            for a, ((b, g),) in self.pairs(i):
+                s = self.obs[a]["site_id"]
+                by[self.obs[a]["payload"] + "->" + self.obs[b]["payload"]][s] += 1
+                total[s] += 1
+                edges.add((a, b))
+        assert len(by) == 16
+        return dict(
+            directions={
+                k: dict(sites=len(v), exposures=sum(v.values()), by_site=v)
+                for k, v in by.items()
+            },
+            sites=len(total),
+            edges=len(edges),
+            maximum=max(total.values()),
+            median=statistics.median(total.values()),
+        )
