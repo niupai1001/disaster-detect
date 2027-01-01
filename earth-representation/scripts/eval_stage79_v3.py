@@ -37,16 +37,16 @@ if __name__ == "__main__":
         run(**vars(parser.parse_args()))
         sys.exit(0)
 
-    if mode in ("v19-probe", "v19-cond-swap"):
+    if mode in ("v20-probe", "v20-cond-swap"):
         import argparse
-        from pd_here_stage79_v3.probe19 import run_cond_swap, run_probe
+        from pd_here_stage79_v3.probe20 import run_cond_swap, run_probe
 
         parser = argparse.ArgumentParser()
         parser.add_argument("--ckpt", required=True, type=Path)
         parser.add_argument("--out", required=True, type=Path)
         parser.add_argument("--gpu", default=None)
         parsed = parser.parse_args()
-        fn = run_probe if mode == "v19-probe" else run_cond_swap
+        fn = run_probe if mode == "v20-probe" else run_cond_swap
         fn(parsed.ckpt, parsed.out)
         sys.exit(0)
 

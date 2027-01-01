@@ -24,7 +24,9 @@ from .geometry import eligible, latent
 from .physics import physical, natives
 
 
-def scene(views, masks, metadata, stats, device, *, identity=False):
+def scene(
+    views, masks, metadata, stats, device, *, identity=False, cached=None, packed=None
+):
     width = max(len(v.bands) for v in views)
     xs = []
     qs = []
@@ -33,8 +35,11 @@ def scene(views, masks, metadata, stats, device, *, identity=False):
 
     for v, q in zip(views, masks, strict=True):
         n = v.n
-        a = pack_one(v.x, n)
-        b = pack_one(v.q, n)
+        a, b = (
+            packed[id(v)]
+            if packed is not None
+            else (pack_one(v.x, n), pack_one(v.q, n))
+        )
         c = b if q is v.q else pack_one(q, n)
         pad = width - len(v.bands)
         if pad:
@@ -52,7 +57,9 @@ def scene(views, masks, metadata, stats, device, *, identity=False):
         qa=torch.cat(qs).to(device),
         vis=torch.cat(vs).to(device),
         scale=torch.tensor(cs, dtype=torch.float32, device=device),
-        raw=physical(views, metadata, device, identity=identity),
+        raw=cached
+        if cached is not None
+        else physical(views, metadata, device, identity=identity),
     )
 
 
@@ -71,8 +78,11 @@ def transfer(b, device="cuda"):
         return b
     _transfer_scene(b, device)
     if hasattr(b, "xpair"):
-        from .xjepa import move_pair
-        move_pair(b.xpair,device)
+        if hasattr(b.xpair, "full"):
+            from .contrast20 import move_pair
+        else:
+            from .xjepa import move_pair
+        move_pair(b.xpair, device)
     if hasattr(b, "own"):
         b.own, b.fold = b.own.to(device), b.fold.to(device)
     if hasattr(b, "paired"):
@@ -118,7 +128,17 @@ def bundle(
     views = [d.get(i) for i in ids]
     masks, holes, drops = zip(*(visible(v, i, seed) for v, i in zip(views, ids)))
     identity = getattr(d, "use_ids", False)
-    b = scene(views, masks, [d.obs[i] for i in ids], stats, device, identity=identity)
+    static = d.static(ids, device) if hasattr(d, "static") and not identity else None
+    b = scene(
+        views,
+        masks,
+        [d.obs[i] for i in ids],
+        stats,
+        device,
+        identity=identity,
+        cached=static,
+        packed=getattr(d, "packed", None),
+    )
     b.ids = ids
     b.hole = torch.cat([pack_one(h[None], v.n) for h, v in zip(holes, views)]).to(
         device
@@ -134,9 +154,15 @@ def bundle(
     if pair_rows is not None:
         if not pair_rows:
             raise ValueError("Unbalanced stream batch")
-        if getattr(d,"xjepa",False):
+        if getattr(d, "contrast", False):
+            from .contrast20 import pack
+
+            b.xpair = pack(d, pair_rows, device)
+            return b
+        if getattr(d, "xjepa", False):
             from .xjepa import make_pair
-            b.xpair=make_pair(d,pair_rows,device)
+
+            b.xpair = make_pair(d, pair_rows, device)
             return b
         b.paired = bundle(
             d, pair_rows, stats, None, device, True, cross_latent, training_pair=True
@@ -320,7 +346,7 @@ def prefetch_batches(
     bs=20,
     cross_fn=None,
     cross_latent_fn=None,
-    workers=4,
+    workers=6,
     pair_rows=None,
     device="cuda",
 ):
@@ -365,7 +391,7 @@ def prefetch_batches(
 
 def frozen():
     f = read(DEST / "availability.json")
-    if f.get("version") != 19 or f["manifest"] != sha(OUT / "manifest.json"):
+    if f.get("version") != 20 or f["manifest"] != sha(OUT / "manifest.json"):
         raise ValueError("Availability check belongs to another split")
     return REFERENCES, set(f["empty"])
 

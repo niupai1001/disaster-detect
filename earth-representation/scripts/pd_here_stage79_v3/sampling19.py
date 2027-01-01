@@ -10,7 +10,7 @@ class Streams19(Streams):
     def __init__(self,d,grid,paired,seed=73):
         super().__init__(d,grid,False,seed)
         if not paired: return
-        path=DEST/'support19.json'
+        path=DEST/'support20.json'
         assert sha(path)==read(DEST/'census.json')['support_sha']
         self.sites=defaultdict(lambda:defaultdict(list))
         self.edges=set(map(tuple,read(path)['edges']))

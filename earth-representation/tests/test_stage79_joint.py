@@ -344,7 +344,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 19 and meta["step"] == 0
+    assert meta["version"] == 20 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -425,7 +425,7 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
-        "version": 19,
+        "version": 20,
         "arch": "base",
         "entry_mode": "single",
         "passed": True,
@@ -820,7 +820,7 @@ def test_exclusion_and_h1_rows(monkeypatch):
     assert {r["dt_days"] for r in report["records"]} == {0, 1}
 
 
-@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])
+@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
 def test_legacy_cannot_load(tmp_path, legacy):
     ck = tmp_path / "old.pt"
     torch.save(
@@ -1681,7 +1681,9 @@ def test_v15_unified_response_zero_anchor_and_full_source_cross():
         torch.use_deterministic_algorithms(True)
         net_gpu = Model(False, "phys", "base", "single").cuda().train()
         bg = bundle(d, [("b", [])], REFERENCES, 73, "cuda", True, True,pair_rows=[("a",[("b",160.),("c",160.)])])
-        acc = GraphAccel(net_gpu)
+        from copy import deepcopy
+        graph_net=deepcopy(net_gpu)
+        acc = GraphAccel(graph_net)
         for sf_v,cf_v,wc in ((.5,0.,0.),(.5,.5,0.),(.5,.5,.5)):
             net_gpu.zero_grad(set_to_none=True)
             with torch.random.fork_rng(devices=[0]):
@@ -1692,9 +1694,10 @@ def test_v15_unified_response_zero_anchor_and_full_source_cross():
                 del me
             net_gpu.zero_grad(set_to_none=True)
             with torch.random.fork_rng(devices=[0]):
-                mg = net_gpu(bg, sf=sf_v, cf=cf_v, accel=acc,self_scale=2.,cross_scale=wc)
+                graph_net.zero_grad(set_to_none=True)
+                mg = graph_net(bg, sf=sf_v, cf=cf_v, accel=acc,self_scale=2.,cross_scale=wc)
                 mg["total"].backward()
-                gg = {k: p.grad.detach().cpu().clone() for k, p in net_gpu.named_parameters() if p.grad is not None}
+                gg = {k: p.grad.detach().cpu().clone() for k, p in graph_net.named_parameters() if p.grad is not None}
                 lg = {k: float(v.detach()) for k, v in mg.items()}
                 del mg
             assert set(ge) == set(gg)
@@ -1971,7 +1974,7 @@ def test_v19_real_streams_and_support():
     from pd_here_stage79_v3.sampling19 import Streams19
     from pd_here_stage79_v3.support19 import legal
 
-    if not (DEST / "support19.json").exists():
+    if not (DEST / "support20.json").exists():
         pytest.skip("needs real v19 support")
     d = Inputs()
     grid = read(DEST / "availability.json")["grid"]
@@ -1986,3 +1989,108 @@ def test_v19_real_streams_and_support():
             assert not protected(ox["payload"], oy["payload"])
             assert legal(ox, oy)
 
+
+def test_v20_queue_filter_resume_and_capacity(tmp_path):
+    from pd_here_stage79_v3.contrast20 import FIFO
+    bucket=("S1_SAR",2)
+    q=FIFO()
+    for i in range(70):
+        q.push([(bucket,i,str(i),torch.full((49,2),float(i),requires_grad=True))])
+    z,meta=q.data[bucket]
+    assert z.shape==(256,2) and not z.requires_grad and meta[0]==(6,"6")
+    assert len(q.negatives(bucket,6,"7","8"))==244
+    assert q.negatives(("S1_SAR",1),0,"x","y") is None
+    torch.save(q.data,tmp_path/"fifo.pt")
+    clone=FIFO()
+    clone.restore(torch.load(tmp_path/"fifo.pt",weights_only=True),"cpu")
+    for f in (clone,q):f.push([(bucket,71,"71",torch.randn(4,2)*0)])
+    assert clone.data[bucket][1]==q.data[bucket][1]
+    assert torch.equal(clone.data[bucket][0],q.data[bucket][0])
+
+
+def test_v20_equal_mass_and_controller():
+    from pd_here_stage79_v3.contrast20 import contrast
+    q=torch.eye(4,requires_grad=True)
+    k=torch.eye(4,requires_grad=True)
+    a=contrast(q,k,torch.zeros(1,4),torch.ones(4)/4)
+    b=contrast(q,k,torch.zeros(256,4),torch.ones(4)/4)
+    torch.testing.assert_close(a,b)
+    b.backward()
+    assert q.grad.norm()>0 and k.grad.norm()>0
+    st=runtime.controller()
+    rec=runtime.adjust19(st,2001,[1.]*5,[1000.]*5,.5)
+    assert 1e-4<=rec["next_weight"]<.05
+
+
+def test_v20_seeded_sampler_and_cache():
+    from pd_here_stage79_v3.data import DEST,Inputs,read,REFERENCES
+    from pd_here_stage79_v3.sampling20 import Streams20
+    from pd_here_stage79_v3.cache20 import preheat
+    from pd_here_stage79_v3.gate20 import equal
+    from pd_here_stage79_v3.batch import bundle
+    d=Inputs()
+    d.contrast=True
+    grid=read(DEST/"availability.json")["grid"]
+    a,b=[Streams20(d,grid) for _ in range(2)]
+    assert a.single(13)==b.single(13)
+    d.edges=a.edges
+    one=[p for p in d.edges if p[::-1] not in d.edges]
+    assert len(one)==27 and all(d.obs[x]["payload"]=="NAIP" for x,y in one)
+    for i in range(100):
+        pairs=a.pairs(i)
+        assert pairs==b.pairs(i) and len({d.obs[x]["site_id"] for x,y in pairs})==10
+    pairs=[one[0],*pairs[:9]]
+    rows=a.single(0)[:20]
+    def get():return bundle(d,rows,REFERENCES,123,"cpu",pair_rows=pairs)
+    before=get()
+    sub={x:grid[x] for x in [*(x for x,_ in rows),*(x for p in pairs for x in p)]}
+    preheat(d,sub,{e for p in pairs for e in (p,p[::-1]) if e in d.edges})
+    after=get()
+    equal(before,after)
+    assert (1,0) not in [(r[0],r[1]) for r in after.xpair.arrows]
+
+
+@pytest.mark.parametrize("mode",["route_a","route_b"])
+def test_v20_targets_and_fixed_candidates(mode):
+    from pd_here_stage79_v3.data import DEST,Inputs,read
+    from pd_here_stage79_v3.contrast20 import Joint20,pack
+    from pd_here_stage79_v3.probe20 import swap_stats
+    d=Inputs()
+    pairs=sorted({d.obs[x]["payload"]:(x,y) for x,y in read(DEST/"support20.json")["edges"]}.values())[:2]
+    b=pack(d,pairs,directed=True)
+    m=Joint20(mode,False).eval()
+    diag=[]
+    loss=m.pair_loss(b,diagnostic=diag).mean()
+    assert all(q.requires_grad and k.requires_grad==(mode=="route_b") for q,k,bank,pi in diag)
+    loss.backward()
+    assert m.predictor.g.out.weight.grad.norm()>0
+    if mode=="route_a":
+        assert all(p.grad is None for p in m.g_ema.parameters())
+        m.queue.push(m.pending)
+        proof=swap_stats(m,b,[1,0])[0]
+        assert proof["candidate_diff"]==0 and proof["query_diff"]>0
+    else:
+        assert m.g_ema is None
+
+def test_v20_checkpoint_roundtrip_queue_controller_rng(tmp_path,monkeypatch):
+    from pd_here_stage79_v3.contrast20 import FIFO
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA checkpoint")
+    monkeypatch.setattr(runtime,"signature",lambda *args:{"format":20})
+    net=torch.nn.Linear(3,2).cuda()
+    net.monitor=dict(hash="panel",mode="phys",controller=runtime.controller())
+    net.queue=FIFO()
+    net.queue.push([(("S2",3),"s","parent",torch.eye(3,device="cuda"))])
+    args=dict(arch="base",entry_mode="single",desc_mode="phys",seed=73,execution="graph",pair_mode="route_a")
+    opt=torch.optim.AdamW([dict(params=net.parameters(),active=True)])
+    path=tmp_path/"resume.pt"
+    runtime.checkpoint(path,net,opt,2000,args,[{"step":2000}])
+    expected=torch.rand(3,device="cuda")
+    net.monitor["controller"]["lambda_c"]=1e-4
+    net.queue=FIFO()
+    assert runtime.restore(path,net,opt,args,False)==(2000,[{"step":2000}])
+    assert torch.equal(expected,torch.rand(3,device="cuda"))
+    assert net.monitor["controller"]["lambda_c"]==.5
+    assert torch.equal(net.queue.data["S2",3][0],torch.eye(3,device="cuda"))
+    with pytest.raises(AssertionError):
+        runtime.restore(path,net,opt,dict(args,pair_mode="route_b"),False)

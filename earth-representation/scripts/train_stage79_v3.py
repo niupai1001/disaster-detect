@@ -12,10 +12,10 @@ if __name__ == "__main__":
     from pd_here_stage79_v3.runtime import run
 
     p = argparse.ArgumentParser(
-        description="Joint 19 from-scratch 14K pure physical Cross-JEPA vs single-scene"
+        description="Joint 20 regional contrast vs single-scene"
     )
     p.add_argument("--name", required=True)
-    p.add_argument("--pair-mode", choices=("u", "j_xjepa"), required=True)
+    p.add_argument("--pair-mode", choices=("u", "route_a","route_b"), required=True)
     p.add_argument("--total-steps", type=int, default=14000)
     p.add_argument("--stop-at", type=int, default=None)
     p.add_argument("--decay-steps", type=int, default=None)
