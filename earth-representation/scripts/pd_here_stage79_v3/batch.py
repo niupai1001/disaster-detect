@@ -338,7 +338,7 @@ def prefetch_batches(
 
 def frozen():
     f = read(DEST / "availability.json")
-    if f.get("version") != 16 or f["manifest"] != sha(OUT / "manifest.json"):
+    if f.get("version") != 17 or f["manifest"] != sha(OUT / "manifest.json"):
         raise ValueError("Availability check belongs to another split")
     return REFERENCES, set(f["empty"])
 

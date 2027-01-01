@@ -44,7 +44,7 @@ def signature(arch="base", entry_mode="single"):
     return {
         "lock": lock(),
         "availability": sha(DEST / "availability.json"),
-        "format": 16,
+        "format": 17,
         "index": sha(DEST / "index.json"),
         "arch": arch,
         "entry_mode": entry_mode,
@@ -240,7 +240,7 @@ def schedule(opt, i, total, decay_steps=None):
 
 
 def gradients(net, m, self_weight=0.5):
-    a = m["fine"] + 0.5 * m["deep"] + self_weight * m["self_f"]
+    a = m["fine"] + 0.5 * m["deep"] + 0.1 * m["band_local"] + self_weight * m["self_f"]
     b = 0.5 * m["cross_y"] + 0.5 * m.get("cross_f", 0)
     out = {}
     for name, mod in [("entry", net.encoder.entry), ("backbone", net.encoder.layers)]:
@@ -316,12 +316,21 @@ def adjust(state, key, step, base, aux, effective, decaying=False):
     )
 
 
-def measure(net, m, state, i, ws, wc):
-    base = layer_norms(net, m["fine"] + 0.5 * m["deep"] + 0.5 * m.get("cross_y", 0))
+def control_ready(i, ws, wc, decay_start):
+    return i < decay_start and ((i >= 999 and ws > 0) or (i >= 1999 and wc > 0))
+
+
+def measure(net, m, state, i, ws, wc, decay_start=math.inf):
+    if not control_ready(i, ws, wc, decay_start):
+        return {}
+    base = layer_norms(
+        net,
+        m["fine"] + 0.5 * m["deep"] + 0.1 * m["band_local"] + 0.5 * m.get("cross_y", 0),
+    )
     return {
         key: adjust(state, key, i, base, layer_norms(net, m[name]), w)
         for name, key, w in [("self_f", "s", ws), ("cross_f", "c", wc)]
-        if w and name in m
+        if w and name in m and i >= (999 if key == "s" else 1999)
     }
 
 
@@ -329,7 +338,7 @@ def checkpoint(path, net, opt, i, args, history):
     tmp = path.with_suffix(".tmp")
     torch.save(
         {
-            "version": 16,
+            "version": 17,
             "signature": signature(args["arch"], args["entry_mode"]),
             "step": i,
             "config": args,
@@ -348,7 +357,7 @@ def checkpoint(path, net, opt, i, args, history):
 
 def restore(path, net, opt, args, prefix, fork=False):
     ck = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
-    assert ck.get("version") == 16 and ck["signature"] == signature(
+    assert ck.get("version") == 17 and ck["signature"] == signature(
         args["arch"], args["entry_mode"]
     )
     old = ck["config"]
@@ -484,7 +493,7 @@ def require_gate(mode, seed, arch="base", entry_mode="single"):
         raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
     gate = read(result)
     if not (
-        gate.get("version") == 16
+        gate.get("version") == 17
         and gate.get("passed") is True
         and gate.get("updates") == 0
         and gate["descriptor"] == mode
@@ -517,8 +526,8 @@ def run(name, stop_at, init_prefix, resume, fork_decay_from=None, **args):
         ck = torch.load(
             fork_decay_from, map_location="cpu", weights_only=True, mmap=True
         )
-        if ck.get("version") != 16 or not args.get("decay_steps"):
-            raise ValueError("v16 fork requires explicit decay length")
+        if ck.get("version") != 17 or not args.get("decay_steps"):
+            raise ValueError("v17 fork requires explicit decay length")
         args["total_steps"] = ck["step"] + args["decay_steps"]
         del ck
     total = args["total_steps"]
@@ -641,12 +650,12 @@ def run(name, stop_at, init_prefix, resume, fork_decay_from=None, **args):
             sf, cf = weights(i, mode)
             ws = 2 * sf * ctrl["lambda_s"]
             wc = 2 * cf * ctrl["lambda_c"] if mode == "j_cj" else 0.0
-            sample = i % 50 == 1 and i < total - decay and (ws or wc)
+            sample = i % 50 == 1 and control_ready(i, ws, wc, total - decay)
             opt.zero_grad(set_to_none=True)
             m = net(
                 b, ws, 0.5 if cf else 0.0, None if sample else accel, cross_scale=wc
             )
-            diag = measure(net, m, ctrl, i, ws, wc) if sample else {}
+            diag = measure(net, m, ctrl, i, ws, wc, total - decay) if sample else {}
             for k in b.ids:
                 counts[k] = counts.get(k, 0) + 1
             if (

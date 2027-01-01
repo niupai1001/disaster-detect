@@ -1,8 +1,15 @@
 # 跨卫星地表表征
 
-## Joint v16
+## Joint v17
 
-当前配置为 `base / single / phys`，输出仅写入 `outputs/pd_here_s60/stage79_joint_v16/`。按顺序执行 `scripts/gate79_v3.py` 的 `environment`、`census` 和 `check --arch base --entry-mode single --desc-mode phys --seed 73`。版本 15 的导出、断点和门禁不能复用。
+当前格式 17 仅使用本版本清查、门禁、导出和断点，输出位于 `outputs/pd_here_s60/stage79_joint_v17/`。沿用 v16 双流抽样与 WSD。
+
+- 四级 FPN 在空间遮挡和波段丢弃上重建完整变换值。C2+C3 融合状态和 C3 原生状态通过统一物理响应头逐格重建。仅在丢弃波段的空间可见区域施加 0.10 权重的景内对比，有效单元数至少为 4。
+- 潜在项独立升温。控制器只在升温结束后每 50 步的测量点调整对应权重，首个允许更新的实际步索引分别为 1001 和 2001。退火期保持冻结。
+
+## 历史 Joint v16
+
+v16 配置为 `base / single / phys`，输出仅写入 `outputs/pd_here_s60/stage79_joint_v16/`。按顺序执行 `scripts/gate79_v3.py` 的 `environment`、`census` 和 `check --arch base --entry-mode single --desc-mode phys --seed 73`。版本 15 的导出、断点和门禁不能复用。
 
 - 掩蔽流在每批 20 景中抽取满幅多光谱 10 景、其他满幅 5 景、中网格 3 景、小网格 2 景。单景监督按空间遮挡和波段丢弃分别归约。细节分支仅读取 C0/C1。C2 和 C3 独立投影并共享物理响应头，局部项要求有效单元数至少为 4。
 - `j_cj` 在配对权重非零时另取完整源 20 景，跨载荷与同载荷时相各半。每个源在该步取一条有支持的边，各方向按边数的 0.65 次幂轮换。启用 `--exclude-same-sat-landsat` 后有 17,337 条可加载边，其中 17,301 条提供监督。`u` 沿用相同掩蔽流，不构建配对流。

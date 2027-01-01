@@ -12,7 +12,7 @@ if __name__ == "__main__":
     from pd_here_stage79_v3.runtime import run
 
     p = argparse.ArgumentParser(
-        description="Joint v16 only. Requires matching passed zero-step gates."
+        description="Joint v17 only. Requires matching passed zero-step gates."
     )
     p.add_argument(
         "--name", required=True, help="New run name beginning with s79joint_"

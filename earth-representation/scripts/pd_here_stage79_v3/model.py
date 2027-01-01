@@ -49,40 +49,36 @@ BASE_WIDTHS = (128, 256, 512, 1024)
 
 
 class PhysicalReadout(nn.Module):
+    """FPN fine reconstruction and two native, unnormalized physical states."""
+
     def __init__(self, widths):
         super().__init__()
-        self.projs = nn.ModuleList(nn.Linear(d, 128) for d in widths[:2])
-        self.fine = nn.Sequential(nn.Conv2d(256, 256, 1), nn.GELU())
+        self.projs = nn.ModuleList(nn.Linear(d, 128) for d in widths)
+        self.fine = nn.Sequential(nn.Conv2d(512, 256, 1), nn.GELU())
         self.refine = nn.Conv2d(256, 256, 3, padding=1)
         self.scale = nn.Parameter(torch.full((1, 256, 1, 1), 1e-4))
-        self.proj_c2 = nn.Sequential(nn.Linear(widths[2], 256), nn.LayerNorm(256))
-        self.proj_c3 = nn.Sequential(nn.Linear(widths[3], 256), nn.LayerNorm(256))
+        self.coarse_c2 = nn.Sequential(nn.Conv2d(256, 256, 1), nn.GELU())
+        self.coarse_c3 = nn.Sequential(nn.Conv2d(128, 256, 1), nn.GELU())
+        self.to(memory_format=torch.channels_last)
 
     def forward(self, levels, deep_only=False):
-        c2, c3 = self.proj_c2(levels[2]), self.proj_c3(levels[3])
-        if deep_only:
-            return (
-                c2
-                + F.interpolate(
-                    c3.mT.reshape(-1, 256, 7, 7),
-                    size=14,
-                    mode="bilinear",
-                    align_corners=False,
-                )
-                .flatten(2)
-                .mT
-            ) * 0.5
-        a, b = (
-            p(x).mT.reshape(-1, 128, n, n)
-            for p, x, n in zip(self.projs, levels, (56, 28))
-        )
-        fine = self.fine(
-            torch.cat(
-                [a, F.interpolate(b, size=56, mode="bilinear", align_corners=False)], 1
+        maps = [
+            None if deep_only and i < 2 else proj(x).mT.reshape(len(x), 128, n, n)
+            for i, (proj, x, n) in enumerate(
+                zip(self.projs, levels, (56, 28, 14, 7), strict=True)
             )
-        )
-        fine = fine + self.scale.to(fine.dtype) * self.refine(fine)
-        return fine.flatten(2).mT, c2, c3
+        ]
+
+        def up(x, n):
+            return F.interpolate(x, size=n, mode="bilinear", align_corners=False)
+
+        deep = self.coarse_c2(torch.cat([maps[2], up(maps[3], 14)], 1)).flatten(2).mT
+        if deep_only:
+            return deep
+        coarse = self.coarse_c3(maps[3]).flatten(2).mT
+        fine = self.fine(torch.cat([maps[0]] + [up(x, 56) for x in maps[1:]], 1))
+        fine = fine + self.refine(fine) * self.scale.to(fine.dtype)
+        return fine.flatten(2).mT, deep, coarse
 
 
 def cell_target(raw, mask, side, cal):
@@ -95,26 +91,6 @@ def cell_target(raw, mask, side, cal):
     n = aggregate(mask.float())
     x = aggregate(raw.masked_fill(~mask, 0)) / n.clamp_min(1)
     return transform(x, *cal), n / (224 // side) ** 2
-
-
-def detail_target(raw, qa, scale):
-    y, q = cell_target(raw, qa, 14, [t[:, None] for t in scale.unbind(-1)])
-
-    def up(t):
-        b, _, c = t.shape
-        grid = F.interpolate(
-            t.mT.reshape(b, c, 14, 14), size=224, mode="bilinear", align_corners=False
-        )
-        return (
-            grid.reshape(b, c, 56, 4, 56, 4)
-            .permute(0, 2, 4, 1, 3, 5)
-            .reshape(b, 3136, c, 16)
-        )
-
-    m = up(q)
-    return transform(
-        raw.masked_fill(~qa, 0), *[x[:, None, :, None] for x in scale.unbind(-1)]
-    ) - up(y * q) / (m + 1e-6), m > 0
 
 
 def centered_errors(e, m):
@@ -140,22 +116,29 @@ def spatial_losses(b, pred, p2, p3):
     else:
         # Unpartitioned synthetic diagnostic views.
         masks = (b.qa & ~b.vis, torch.zeros_like(b.qa))
-    detail, support = detail_target(b.x, b.qa, b.scale)
-    err = F.smooth_l1_loss(pred, detail, beta=0.1, reduction="none")
-    out = {"fine": mode_average([by_band(err, m & support) for m in masks])}
+    target = transform(
+        b.x.masked_fill(~b.qa, 0), *[x[:, None, :, None] for x in b.scale.unbind(-1)]
+    )
+    err = F.smooth_l1_loss(pred, target, beta=0.1, reduction="none")
+    out = {"fine": mode_average([by_band(err, m) for m in masks])}
+    cal = [x[:, None] for x in b.scale.unbind(-1)]
+    visible_band = masks[1] & ~b.hole if hasattr(b, "drop") else masks[1]
+    locals_by_level = []
     for level, side, estimate in ((2, 14, p2), (3, 7, p3)):
         parts = []
-        valid_count = filtered = 0
         for mask in masks:
-            y, m = cell_target(
-                b.x, mask, side, [x[:, None] for x in b.scale.unbind(-1)]
-            )
-            bg, loc, ok, skip = centered_errors(estimate - y, m * (m >= 0.5))
-            valid_count = valid_count + ok.sum()
-            filtered = filtered + skip.sum()
-            parts.append(average(bg + loc, ok, 1))
+            y, m = cell_target(b.x, mask, side, cal)
+            err = F.smooth_l1_loss(estimate, y, beta=0.1, reduction="none")
+            band, ok = average(err, m * (m >= 0.5), 1)
+            parts.append(average(band, ok, 1))
         out[f"deep_{level}"] = mode_average(parts)
-        out[f"filtered_{level}"] = filtered.float() / valid_count.clamp_min(1)
+        # Contrast only where spatial context survived. Empty bands and scales
+        # must not dilute valid ones.
+        y, m = cell_target(b.x, visible_band, side, cal)
+        _, local, valid, skip = centered_errors(estimate - y, m * (m >= 0.5))
+        locals_by_level.append(average(local, valid & ~skip, 1))
+        out[f"filtered_{level}"] = skip.sum().float() / valid.sum().clamp_min(1)
+    out["band_local"] = mode_average(locals_by_level)
     out["deep"] = out["deep_2"] + 0.5 * out["deep_3"]
     return out
 
@@ -909,7 +892,7 @@ class Model(nn.Module):
 
         pred3 = self.response.predict_grid(coarse_feat.float(), desc.float())
         losses = spatial_losses(b, pred_fine, pred_deep, pred3)
-        total = losses["fine"] + 0.5 * losses["deep"]
+        total = losses["fine"] + 0.5 * losses["deep"] + 0.10 * losses["band_local"]
         if sf:
             with torch.no_grad():
                 if accel is not None:

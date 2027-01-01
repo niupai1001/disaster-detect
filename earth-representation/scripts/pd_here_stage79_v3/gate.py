@@ -1,6 +1,7 @@
 """Gate 0. The real frozen validation Scorecard and spectral contrasts are mandatory."""
 
 import gc
+import math
 import statistics
 import subprocess
 import sys
@@ -145,14 +146,17 @@ def bench(d, net, stats, bad):
                 batch = batch.paired
                 diag["physical_gradients"] = {
                     k: layer_norms(net, m[k])
-                    for k in ("fine", "deep_2", "deep_3", "cross_y")
+                    for k in ("fine", "deep_2", "deep_3", "band_local", "cross_y")
                 }
                 from .runtime import controller, measure
 
                 diag["controller_probe"] = measure(
                     net, m, controller(), 2751, 0.5, 0.5 if mode == "j_cj" else 0.0
                 )
-                assert diag["physical_gradients"]["fine"] == [0, 0]
+                assert all(
+                    math.isfinite(x) and x > 0
+                    for x in diag["physical_gradients"]["fine"]
+                )
                 assert len(batch.loaded) == BS
                 features, desc = calls[-1][1]
                 diag["online_forwards"] = len(calls)
@@ -423,7 +427,7 @@ def check(mode="phys", seed=73, arch="base", entry_mode="single"):
     folder.mkdir(exist_ok=True, parents=True)
     path = folder / "preflight.json"
     report = {
-        "version": 16,
+        "version": 17,
         "arch": arch,
         "entry_mode": entry_mode,
         "updates": 0,
@@ -434,7 +438,7 @@ def check(mode="phys", seed=73, arch="base", entry_mode="single"):
     save(path, report)
     torch.use_deterministic_algorithms(True)
     c = read(DEST / "census.json")
-    assert c["version"] == 16 and c["index"] == sha(DEST / "index.json")
+    assert c["version"] == 17 and c["index"] == sha(DEST / "index.json")
     assert c["lock"] == lock() and c["geometry"] == sha(
         Path(__file__).with_name("geometry.py")
     )
