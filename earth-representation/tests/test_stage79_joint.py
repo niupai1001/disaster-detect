@@ -196,9 +196,9 @@ def test_nominal_width_visibility_and_no_srf_fabrication():
     op = ph.Operator("phys")
     assert not torch.allclose(op(a.raw), op(b.raw))
     for seed in range(8):
-        q = visible(v, "key", seed)
+        q = visible(v, "key", seed)[0]
         assert q.any() and not q.all()
-        assert torch.equal(q, visible(u, "key", seed))
+        assert torch.equal(q, visible(u, "key", seed)[0])
 
 
 def test_scaling_inverse_and_dn_no_hidden_leakage():
@@ -335,7 +335,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
         out = net.encoder(other)[0]
         for f, g in zip(calls[0], out):
             torch.testing.assert_close(f, g)
-        assert set(net(other, 0, 0)) == {"fine", "deep", "total"}
+        assert set(net(other, 0, 0)) == {"fine", "deep","deep_2","deep_3","filtered_2","filtered_3", "total"}
     monkeypatch.setattr(ev, "DEST", tmp_path)
     monkeypatch.setattr(ev, "OUT", tmp_path)
     monkeypatch.setattr(ev, "frozen", lambda: (REFERENCES, set()))
@@ -344,7 +344,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 15 and meta["step"] == 0
+    assert meta["version"] == 16 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -425,7 +425,7 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
-        "version": 15,
+        "version": 16,
         "arch": "base",
         "entry_mode": "single",
         "passed": True,
@@ -820,7 +820,7 @@ def test_exclusion_and_h1_rows(monkeypatch):
     assert {r["dt_days"] for r in report["records"]} == {0, 1}
 
 
-@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9, 10, 11, 12, 13])
+@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
 def test_legacy_cannot_load(tmp_path, legacy):
     ck = tmp_path / "old.pt"
     torch.save(
@@ -956,29 +956,27 @@ def test_architectures(tmp_path, monkeypatch):
     assert not gs["backbone_shallow"]["active"] and gs["backbone_shallow"]["lr"] == 0.0
     assert not gs["backbone_deep"]["active"] and gs["backbone_deep"]["lr"] == 0.0
     runtime.schedule(opt, 249, 4000)
-    assert gs["heads"]["lr"] == pytest.approx(2e-4)
+    assert gs["heads"]["lr"] == pytest.approx(1e-4)
     assert not gs["entry"]["active"] and not gs["backbone_shallow"]["active"]
     runtime.schedule(opt, 499, 4000)
-    assert gs["entry"]["active"] and gs["entry"]["lr"] == pytest.approx(2e-4)
-    assert gs["backbone_shallow"]["active"] and gs["backbone_shallow"]["lr"] == pytest.approx(
-        1e-4 * 249 / 499
-    )
-    assert gs["backbone_deep"]["active"] and gs["backbone_deep"]["lr"] == pytest.approx(
-        1e-4 * 249 / 499
-    )
-    runtime.schedule(opt, 749, 4000)
-    assert gs["backbone_shallow"]["lr"] == pytest.approx(1e-4)
-    assert gs["backbone_deep"]["lr"] == pytest.approx(1e-4)
+    assert gs["entry"]["active"] and gs["entry"]["lr"] == pytest.approx(1e-4)
+    for name in ("backbone_shallow","backbone_deep"):
+        assert not gs[name]["active"]
+    for i in (500,749,999,11999,12000,13000,13999):
+        runtime.schedule(opt,i,14000)
+        f=min(1,(i-500)/499,(13999-i)/1999)
+        for name in ("backbone_shallow","backbone_deep"):
+            assert gs[name]["lr"]==pytest.approx(4e-5*f)
     runtime.schedule(opt, 3999, 4000)
     assert all(g["active"] and g["lr"] == pytest.approx(0.0) for g in opt.param_groups)
     base_opt = runtime.optim(Model(False, arch="base"))
     bg = by_name(base_opt)
     runtime.schedule(base_opt, 499, 4000)
-    assert bg["entry"]["active"] and bg["entry"]["lr"] == pytest.approx(2e-4)
+    assert bg["entry"]["active"] and bg["entry"]["lr"] == pytest.approx(1e-4)
     assert not bg["backbone_shallow"]["active"] and not bg["backbone_deep"]["active"]
     runtime.schedule(base_opt, 999, 4000)
-    assert bg["backbone_shallow"]["active"] and bg["backbone_shallow"]["lr"] == pytest.approx(1e-4)
-    assert bg["backbone_deep"]["active"] and bg["backbone_deep"]["lr"] == pytest.approx(3e-5)
+    assert bg["backbone_shallow"]["active"] and bg["backbone_shallow"]["lr"] == pytest.approx(4e-5)
+    assert bg["backbone_deep"]["active"] and bg["backbone_deep"]["lr"] == pytest.approx(4e-5)
     assert (
         ev.validation_path(tmp_path / "ema_20.pt", 20).name
         == "ema_20_val_scorecard.json"
@@ -1113,7 +1111,7 @@ def test_equivalent_encoders_and_optimizer():
     assert (group["start"], group["warm"], group["peak"], group["weight_decay"]) == (
         250,
         250,
-        2e-4,
+        1e-4,
         0.04,
     )
     assert set(net.encoder.entry.parameters()) <= set(group["params"])
@@ -1432,7 +1430,7 @@ def test_v14_joint_mask_shared_recon_mask_rms_and_conditioned_jepa():
     seen_spatial_only = False
     seen_joint_drop = False
     for seed in range(24):
-        q_opt = visible(v_opt, "s2", seed)
+        q_opt = visible(v_opt, "s2", seed)[0]
         assert q_opt.any() and not q_opt.all()
         # Never 0% spatial masking on 224x224 full-grid optical scenes
         assert not q_opt.any(0).all()
@@ -1446,11 +1444,11 @@ def test_v14_joint_mask_shared_recon_mask_rms_and_conditioned_jepa():
         # At least one full 32x32 (C3) cell completely masked
         vis_c3 = torch.nn.functional.avg_pool2d(q_opt.any(0).float()[None, None], 32)
         assert (vis_c3 == 0).any()
-        q_tir = visible(v_tir, "tir", seed)
+        q_tir = visible(v_tir, "tir", seed)[0]
         assert q_tir.any() and not q_tir.all()
         frac_tir = float(q_tir.float().mean())
         assert 0.10 <= frac_tir <= 0.45
-        q_sar = visible(v_sar, "sar", seed)
+        q_sar = visible(v_sar, "sar", seed)[0]
         assert q_sar.any() and not q_sar.all()
     assert seen_spatial_only and seen_joint_drop
 
@@ -1470,20 +1468,84 @@ def test_v14_joint_mask_shared_recon_mask_rms_and_conditioned_jepa():
     torch.testing.assert_close(m1["self_f"], m4["self_f"])
     torch.testing.assert_close(m1["cross_f"], m4["cross_f"])
     torch.testing.assert_close(m4["total"] - m1["total"], 1.5 * m1["self_f"])
-    # Verify calibrate_self_scale performs zero parameter updates and returns bounded j_scale
-    d_cal = NS(
-        m={
-            "train": [f"s{k}" for k in range(runtime.BS)],
-            "by": {f"s{k}": ["a"] for k in range(runtime.BS)},
-            "eligible": {f"s{k}": [] for k in range(runtime.BS)},
-        },
-        obs={"a": sensor_row("S2_MSI")},
-        get=lambda _: v_opt,
-    )
-    ver_before = [p._version for p in net.parameters()]
-    cal = runtime.calibrate_self_scale(net, d_cal, REFERENCES, set(), step=500, n_batches=1)
-    assert ver_before == [p._version for p in net.parameters()]
-    assert 0.1 <= cal["j_scale"] <= 10.0 and cal["batches"] == 1
+    ctrl=runtime.controller()
+    ver=[p._version for p in net.parameters()]
+    result=runtime.measure(net,m1,ctrl,1001,.5,.25)
+    assert set(result)=={"s","c"} and ver==[p._version for p in net.parameters()]
+    independent=net(b,sf=0,cf=0,cross_scale=.3)
+    assert "cross_f" in independent and "self_f" not in independent and "cross_y" not in independent
+
+
+def test_v16_controller(tmp_path):
+    from pd_here_stage79_v3 import runtime as rt
+    c=rt.controller()
+    assert rt.decay_length(14000)==2000 and rt.decay_length(2100)==300
+    assert rt.adjust(c,"c",1001,[1,1],[0,1],.5) is None
+    assert rt.adjust(c,"c",12001,[1,1],[1,1],.5,True) is None
+    assert c==rt.controller()
+    rt.adjust(c,"c",1051,[1,1],[10,1],.5)
+    assert c["lambda_c"]==.05
+    torch.save(c,tmp_path/"state.pt")
+    for state in (c,restored:=torch.load(tmp_path/"state.pt",weights_only=True)):
+        for step in range(1101,5000,50):
+            rt.adjust(state,"s",step,[1,1],[.001,.001],state["lambda_s"])
+    assert c==restored and c["lambda_s"]==3 and c["last_step"]==4951
+
+
+def test_v16_decomposition():
+    from pd_here_stage79_v3.model import PhysicalReadout,detail_target,centered_errors,mode_average
+    levels=[torch.randn(1,n*n,8,requires_grad=True) for n in (56,28,14,7)]
+    f,c2,c3=PhysicalReadout([8]*4)(levels)
+    gs=torch.autograd.grad(f.square().sum(),levels,allow_unused=True)
+    assert gs[2:]==(None,None) and all(g.norm()>0 for g in gs[:2])
+    x=torch.ones(1,3136,1,16)
+    q=torch.zeros_like(x,dtype=torch.bool)
+    q[:,0]=True
+    scale=torch.tensor([[[0.,1.,0.]]])
+    a,m=detail_target(x,q,scale)
+    b,_=detail_target(x.masked_fill(~q,float("nan")),q,scale)
+    assert torch.equal(a,b) and b.isfinite().all() and m.any() and not m.all()
+    e=torch.randn(1,5,2,requires_grad=True)
+    w=torch.tensor([[[1.,1.],[1.,1.],[1.,1.],[.5,.5],[.5,0.]]])
+    _,loc,ok,skip=centered_errors(e,w)
+    assert ok.all() and skip.tolist()==[[False,True]] and loc[0,1]==0
+    g=torch.autograd.grad(loc.sum(),e)[0]
+    assert g.abs().max()>0 and g.sum(1).abs().max()<1e-6
+    v0=torch.ones(1,requires_grad=True)
+    mode_average([(v0,v0>0),(v0*2,v0<0)]).backward()
+    assert v0.grad.item()==1
+
+
+def test_v16_streams():
+    from pd_here_stage79_v3.data import DEST,OUT,canonical,read
+    from pd_here_stage79_v3.sampling import Streams, bucket
+    from pd_here_stage79_v3.geometry import protected
+    if not (DEST/"census.json").exists():pytest.skip("needs the real census")
+    from pd_here_stage79_v3.geometry import eligible
+    m=read(OUT/"manifest.json")
+    obs={i:canonical(m["obs"][i]) for site in m["train"] for i in m["by"][site]}
+    m["eligible"]={site:[(a,b,g) for a,b,ok,g,_ in m["edges"].get(site,[]) if ok and eligible(obs[a],obs[b])] for site in m["train"]}
+    d=NS(m=m,obs=obs,exclude=True)
+    grid=read(DEST/"availability.json")["grid"]
+    stream=Streams(d,grid,True)
+    rows=stream.single(0)
+    for i in range(0,len(rows),20):
+        cats=[bucket(grid[a][0],d.obs[a]["payload"]) for a,_ in rows[i:i+20]]
+        assert [cats.count(k) for k in range(4)]==[10,5,3,2]
+    assert rows==Streams(d,grid,False).single(0)
+    allowed={(a,b) for key,edges in stream.directions.items() for a,b,_ in edges}
+    assert len(allowed)==read(DEST/"census.json")["streams"]["True"]["usable_edges"]
+    assert sum(k!=j for k,j in stream.directions)==18
+    assert not any(protected(*k) for k in stream.directions)
+    seen=set()
+    for step in range(12999):
+        batch=stream.pairs(step)
+        assert len(set(i for i,_ in batch))==20
+        xy=[(i,e[0][0]) for i,e in batch]
+        assert sum(d.obs[i]["payload"]!=d.obs[j]["payload"] for i,j in xy)==10
+        seen.update(xy)
+    assert seen==allowed
+    assert batch==Streams(d,grid,True).pairs(12998)
 
 
 def test_v15_unified_response_zero_anchor_and_full_source_cross():
@@ -1548,7 +1610,7 @@ def test_v15_unified_response_zero_anchor_and_full_source_cross():
     m = net(b1, sf=0.5, cf=0.5, self_scale=2.0)
     g_deep_head = torch.autograd.grad(m["deep"], net.response.head.weight, retain_graph=True)[0]
     g_cross_head = torch.autograd.grad(m["cross_y"], net.response.head.weight, retain_graph=True)[0]
-    g_cross_coarse = torch.autograd.grad(m["cross_y"], net.readout.coarse[0].weight, retain_graph=True)[0]
+    g_cross_coarse = torch.autograd.grad(m["cross_y"], net.readout.proj_c2[0].weight, retain_graph=True)[0]
     g_cross_shallow = torch.autograd.grad(
         m["cross_y"],
         [net.readout.projs[0].weight, net.readout.projs[1].weight],
@@ -1569,19 +1631,19 @@ def test_v15_unified_response_zero_anchor_and_full_source_cross():
     if torch.cuda.is_available():
         torch.use_deterministic_algorithms(True)
         net_gpu = Model(False, "phys", "base", "single").cuda().train()
-        bg = bundle(d, [("a", [("b", 160.0), ("c", 160.0)])], REFERENCES, 73, "cuda", True, True)
+        bg = bundle(d, [("b", [])], REFERENCES, 73, "cuda", True, True,pair_rows=[("a",[("b",160.),("c",160.)])])
         acc = GraphAccel(net_gpu)
-        for sf_v, cf_v in ((0.5, 0.0), (0.5, 0.5)):
+        for sf_v,cf_v,wc in ((.5,0.,0.),(.5,.5,0.),(.5,.5,.5)):
             net_gpu.zero_grad(set_to_none=True)
             with torch.random.fork_rng(devices=[0]):
-                me = net_gpu(bg, sf=sf_v, cf=cf_v, accel=None, self_scale=2.0)
+                me = net_gpu(bg, sf=sf_v, cf=cf_v, accel=None,self_scale=2.,cross_scale=wc)
                 me["total"].backward()
                 ge = {k: p.grad.detach().cpu().clone() for k, p in net_gpu.named_parameters() if p.grad is not None}
                 le = {k: float(v.detach()) for k, v in me.items()}
                 del me
             net_gpu.zero_grad(set_to_none=True)
             with torch.random.fork_rng(devices=[0]):
-                mg = net_gpu(bg, sf=sf_v, cf=cf_v, accel=acc, self_scale=2.0)
+                mg = net_gpu(bg, sf=sf_v, cf=cf_v, accel=acc,self_scale=2.,cross_scale=wc)
                 mg["total"].backward()
                 gg = {k: p.grad.detach().cpu().clone() for k, p in net_gpu.named_parameters() if p.grad is not None}
                 lg = {k: float(v.detach()) for k, v in mg.items()}
@@ -1593,3 +1655,32 @@ def test_v15_unified_response_zero_anchor_and_full_source_cross():
 
 
 
+
+
+def test_v16_resume_and_fork(tmp_path, monkeypatch):
+    # No optimizer update. Exercise the same serialization as resume.pt.
+    monkeypatch.setattr(runtime,"signature",lambda *args: {"format":16})
+    if not torch.cuda.is_available():
+        monkeypatch.setattr(torch.cuda,"get_rng_state",lambda:torch.zeros(1))
+        monkeypatch.setattr(torch.cuda,"set_rng_state",lambda _:None)
+    net=torch.nn.Linear(2,1)
+    opt=torch.optim.AdamW([dict(params=list(net.parameters()),active=True)])
+    cfg=dict(total_steps=14000,decay_steps=2000,arch="base",entry_mode="single",desc_mode="phys",seed=73,execution="graph")
+    c=runtime.controller()
+    runtime.adjust(c,"s",2951,[1.,2.],[1.,.5],.5)
+    net.monitor=dict(hash="panel",mode="phys",controller=c,exposure={"observation":7})
+    path=tmp_path/"state.pt"
+    runtime.checkpoint(path,net,opt,3000,cfg,[{"step":3000}])
+    expected=torch.rand(4)
+    net.monitor["controller"]=runtime.controller()
+    for fork in (False,True):
+        args=dict(cfg,total_steps=4000,decay_steps=1000) if fork else cfg
+        step,h=runtime.restore(path,net,opt,args,False,fork)
+        assert step==3000 and h[-1]["step"]==step and net.monitor["controller"]==c
+        assert torch.equal(torch.rand(4),expected) and not opt.state
+    with pytest.raises(AssertionError):
+        runtime.restore(path,net,opt,dict(cfg,total_steps=5000,decay_steps=1000),False,True)
+    old=torch.load(path,weights_only=True)
+    torch.save(dict(old,version=15),path)
+    with pytest.raises(AssertionError):
+        runtime.restore(path,net,opt,cfg,False)

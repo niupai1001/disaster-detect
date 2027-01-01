@@ -7,7 +7,6 @@ from copy import deepcopy
 import timm
 import torch
 import torch.nn.functional as F
-from pd_here_stage76.model import PhysicalReadout as LegacyReadout
 from pd_here_stage76.objective import average, by_band, reduce_sources
 from pd_here_stage79_v2.model import (
     GraphAccel as LegacyGraph,
@@ -49,11 +48,116 @@ ENTRY_MODES = ("single", "dual", "xband_integral")
 BASE_WIDTHS = (128, 256, 512, 1024)
 
 
-class PhysicalReadout(LegacyReadout):
+class PhysicalReadout(nn.Module):
     def __init__(self, widths):
         super().__init__()
-        if widths != BASE_WIDTHS:
-            self.projs = nn.ModuleList(nn.Linear(d, 128) for d in widths)
+        self.projs = nn.ModuleList(nn.Linear(d, 128) for d in widths[:2])
+        self.fine = nn.Sequential(nn.Conv2d(256, 256, 1), nn.GELU())
+        self.refine = nn.Conv2d(256, 256, 3, padding=1)
+        self.scale = nn.Parameter(torch.full((1, 256, 1, 1), 1e-4))
+        self.proj_c2 = nn.Sequential(nn.Linear(widths[2], 256), nn.LayerNorm(256))
+        self.proj_c3 = nn.Sequential(nn.Linear(widths[3], 256), nn.LayerNorm(256))
+
+    def forward(self, levels, deep_only=False):
+        c2, c3 = self.proj_c2(levels[2]), self.proj_c3(levels[3])
+        if deep_only:
+            return (
+                c2
+                + F.interpolate(
+                    c3.mT.reshape(-1, 256, 7, 7),
+                    size=14,
+                    mode="bilinear",
+                    align_corners=False,
+                )
+                .flatten(2)
+                .mT
+            ) * 0.5
+        a, b = (
+            p(x).mT.reshape(-1, 128, n, n)
+            for p, x, n in zip(self.projs, levels, (56, 28))
+        )
+        fine = self.fine(
+            torch.cat(
+                [a, F.interpolate(b, size=56, mode="bilinear", align_corners=False)], 1
+            )
+        )
+        fine = fine + self.scale.to(fine.dtype) * self.refine(fine)
+        return fine.flatten(2).mT, c2, c3
+
+
+def cell_target(raw, mask, side, cal):
+    # B,3136,C,16 packed pixels -> B,side**2,C. Invalid data never enter sums.
+    def aggregate(t):
+        b, _, c, _ = t.shape
+        k = 56 // side
+        return t.sum(-1).reshape(b, side, k, side, k, c).sum((2, 4)).flatten(1, 2)
+
+    n = aggregate(mask.float())
+    x = aggregate(raw.masked_fill(~mask, 0)) / n.clamp_min(1)
+    return transform(x, *cal), n / (224 // side) ** 2
+
+
+def detail_target(raw, qa, scale):
+    y, q = cell_target(raw, qa, 14, [t[:, None] for t in scale.unbind(-1)])
+
+    def up(t):
+        b, _, c = t.shape
+        grid = F.interpolate(
+            t.mT.reshape(b, c, 14, 14), size=224, mode="bilinear", align_corners=False
+        )
+        return (
+            grid.reshape(b, c, 56, 4, 56, 4)
+            .permute(0, 2, 4, 1, 3, 5)
+            .reshape(b, 3136, c, 16)
+        )
+
+    m = up(q)
+    return transform(
+        raw.masked_fill(~qa, 0), *[x[:, None, :, None] for x in scale.unbind(-1)]
+    ) - up(y * q) / (m + 1e-6), m > 0
+
+
+def centered_errors(e, m):
+    # Centering is differentiable, including the weighted predicted mean.
+    mass = m.sum(1)
+    pi = m / mass[:, None].clamp_min(1e-12)
+    mu = (pi * e).sum(1)
+    rho = lambda z: F.smooth_l1_loss(z, torch.zeros_like(z), beta=0.1, reduction="none")
+    keep = mass.square() >= 4 * m.square().sum(1)
+    valid = mass > 0
+    local = (rho(e - mu[:, None]) * pi).sum(1) * (valid & keep)
+    return rho(mu), local, valid, valid & ~keep
+
+
+def mode_average(parts):
+    values, ok = zip(*parts)
+    return reduce_sources(*average(torch.stack(values, 1), torch.stack(ok, 1), 1))
+
+
+def spatial_losses(b, pred, p2, p3):
+    if hasattr(b, "drop"):
+        masks = (b.qa & b.hole & ~b.drop, b.qa & b.drop)
+    else:
+        # Unpartitioned synthetic diagnostic views.
+        masks = (b.qa & ~b.vis, torch.zeros_like(b.qa))
+    detail, support = detail_target(b.x, b.qa, b.scale)
+    err = F.smooth_l1_loss(pred, detail, beta=0.1, reduction="none")
+    out = {"fine": mode_average([by_band(err, m & support) for m in masks])}
+    for level, side, estimate in ((2, 14, p2), (3, 7, p3)):
+        parts = []
+        valid_count = filtered = 0
+        for mask in masks:
+            y, m = cell_target(
+                b.x, mask, side, [x[:, None] for x in b.scale.unbind(-1)]
+            )
+            bg, loc, ok, skip = centered_errors(estimate - y, m * (m >= 0.5))
+            valid_count = valid_count + ok.sum()
+            filtered = filtered + skip.sum()
+            parts.append(average(bg + loc, ok, 1))
+        out[f"deep_{level}"] = mode_average(parts)
+        out[f"filtered_{level}"] = filtered.float() / valid_count.clamp_min(1)
+    out["deep"] = out["deep_2"] + 0.5 * out["deep_3"]
+    return out
 
 
 class _Conditioned(nn.Module):
@@ -162,7 +266,10 @@ class GraphAccel(LegacyGraph):
                     sx1 = torch.zeros_like(h, requires_grad=h_grad)
                     with self._capture_rng():
                         fn0, fn1 = torch.cuda.make_graphed_callables(
-                            (_BackboneCore(self.net.encoder), _BackboneCore(self.net.encoder)),
+                            (
+                                _BackboneCore(self.net.encoder),
+                                _BackboneCore(self.net.encoder),
+                            ),
                             ((sx0,), (sx1,)),
                         )
                     self._stu_graphs[(n, training, h_grad, bb_grad, 0)] = fn0
@@ -311,10 +418,7 @@ class Entry(nn.Module):
 
     def kernels(self, d, common=False):
         generate = self.generate_mean if common else self.generate
-        w = (
-            generate(d * 0.125).unflatten(-1, (self.d_band, 33))
-            * self.col_scale
-        )
+        w = generate(d * 0.125).unflatten(-1, (self.d_band, 33)) * self.col_scale
         # Centre across OUTPUT filters, never across pixels or input bands.
         # Flat targets and single-band images must retain their DC information.
         return w - w.mean(-2, keepdim=True)
@@ -739,7 +843,9 @@ class Model(nn.Module):
                 c = (
                     None
                     if context is None
-                    else F.pad(context[j * bs : (j + 1) * bs], (0, 0, 0, bs - len(chunk)))
+                    else F.pad(
+                        context[j * bs : (j + 1) * bs], (0, 0, 0, bs - len(chunk))
+                    )
                 )
                 padded = F.pad(chunk, (0, 0, 0, 0, 0, 0, 0, bs - len(chunk)))
                 output = (
@@ -771,7 +877,13 @@ class Model(nn.Module):
         return (sum_by(per, lat.src, bs) / count.clamp_min(1)).mean()
 
     def forward(
-        self, b, sf=1.0, cf=1.0, accel: GraphAccel | None = None, self_scale=1.0
+        self,
+        b,
+        sf=1.0,
+        cf=1.0,
+        accel: GraphAccel | None = None,
+        self_scale=1.0,
+        cross_scale=None,
     ):
         # 1. Single-scene masked pass (spatial + spectral joint masking).
         if accel is not None:
@@ -779,56 +891,25 @@ class Model(nn.Module):
             levels = accel.student_backbone(
                 h_tok, self.encoder.condition(b, desc, full=False), slot=0
             )
-            fine_feat, deep_feat = accel.readout(levels)
+            fine_feat, deep_feat, coarse_feat = accel.readout(levels)
         else:
             levels, desc = self.encoder(b, full=False)
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=b.x.is_cuda):
-                fine_feat, deep_feat = self.readout(levels)
+                fine_feat, deep_feat, coarse_feat = self.readout(levels)
         nb = desc.size(1)
         with torch.autocast("cuda", dtype=torch.bfloat16, enabled=b.x.is_cuda):
             k = self.recon(desc * 0.125).unflatten(-1, (16, 257))
             w = k[..., :256].flatten(1, 2).transpose(1, 2)
             bias = k[..., 256][:, None]
             pred_fine = (
-                torch.bmm(fine_feat, w).view(
-                    len(fine_feat), fine_feat.size(1), nb, 16
-                )
+                torch.bmm(fine_feat, w).view(len(fine_feat), fine_feat.size(1), nb, 16)
                 + bias
             ).float()
         pred_deep = self.response.predict_grid(deep_feat.float(), desc.float())
 
-        hidden = b.qa & ~b.vis
-        cal = [v[:, None, :, None] for v in b.scale.unbind(-1)]
-        raw = b.x.masked_fill(~hidden, 0)
-        err_fine = F.smooth_l1_loss(
-            pred_fine, transform(raw, *cal), beta=0.1, reduction="none"
-        )
-        losses = {"fine": reduce_sources(*by_band(err_fine, hidden))}
-
-        # Deep single-scene coarse-cell mean: average physical values first, then transform (matches cross-obs).
-        h_cell = (
-            hidden.reshape(len(hidden), 14, 4, 14, 4, nb, 16)
-            .permute(0, 1, 3, 5, 2, 4, 6)
-            .reshape(len(hidden), 196, nb, 256)
-        )
-        r_cell = (
-            raw.reshape(len(raw), 14, 4, 14, 4, nb, 16)
-            .permute(0, 1, 3, 5, 2, 4, 6)
-            .reshape(len(raw), 196, nb, 256)
-        )
-        n_cell = h_cell.sum(-1)
-        x_cell = r_cell.sum(-1) / n_cell.clamp_min(1)
-        w_cell = n_cell.float() / 256.0
-        w_cell = w_cell * (w_cell >= 0.5)
-        cal_cell = [v[:, None, :] for v in b.scale.unbind(-1)]
-        err_deep = F.smooth_l1_loss(
-            pred_deep, transform(x_cell, *cal_cell), beta=0.1, reduction="none"
-        )
-        losses["deep"] = reduce_sources(
-            *by_band(err_deep[..., None], w_cell[..., None])
-        )
+        pred3 = self.response.predict_grid(coarse_feat.float(), desc.float())
+        losses = spatial_losses(b, pred_fine, pred_deep, pred3)
         total = losses["fine"] + 0.5 * losses["deep"]
-
         if sf:
             with torch.no_grad():
                 if accel is not None:
@@ -866,8 +947,11 @@ class Model(nn.Module):
             total = total + (sf * self_scale) * losses["self_f"]
 
         # 2. Cross-observation FULL-SOURCE pass (100% valid QA source; unified deep surface state).
+        b = getattr(b, "paired", b)
         need_cross = bool(cf and b.cross is not None)
-        need_lat = bool(cf and sf and getattr(b, "latent", None) is not None)
+        if cross_scale is None:
+            cross_scale = 0.25 if cf else 0.0
+        need_lat = bool(cross_scale and getattr(b, "latent", None) is not None)
         if need_cross or need_lat:
             if accel is not None:
                 fh_tok, fdesc = self.encoder.tokens(b, full=True)
@@ -887,6 +971,6 @@ class Model(nn.Module):
                 total = total + cf * losses["cross_y"]
             if need_lat:
                 losses["cross_f"] = self.latent(b, full_levels, fdesc, accel, len(b.x))
-                total = total + cf * sf * losses["cross_f"]
+                total = total + cross_scale * losses["cross_f"]
         losses["total"] = total
         return losses

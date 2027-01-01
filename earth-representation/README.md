@@ -1,5 +1,15 @@
 # 跨卫星地表表征
 
+## Joint v16
+
+当前配置为 `base / single / phys`，输出仅写入 `outputs/pd_here_s60/stage79_joint_v16/`。按顺序执行 `scripts/gate79_v3.py` 的 `environment`、`census` 和 `check --arch base --entry-mode single --desc-mode phys --seed 73`。版本 15 的导出、断点和门禁不能复用。
+
+- 掩蔽流在每批 20 景中抽取满幅多光谱 10 景、其他满幅 5 景、中网格 3 景、小网格 2 景。单景监督按空间遮挡和波段丢弃分别归约。细节分支仅读取 C0/C1。C2 和 C3 独立投影并共享物理响应头，局部项要求有效单元数至少为 4。
+- `j_cj` 在配对权重非零时另取完整源 20 景，跨载荷与同载荷时相各半。每个源在该步取一条有支持的边，各方向按边数的 0.65 次幂轮换。启用 `--exclude-same-sat-landsat` 后有 17,337 条可加载边，其中 17,301 条提供监督。`u` 沿用相同掩蔽流，不构建配对流。
+- `--total-steps 14000 --stop-at 4000` 保留平台期检查点。续跑用原配置和 `--resume`，不再指定 4K 停点。独立收尾对照使用新名称并指定 `--fork-decay-from <step_3000.pt> --decay-steps 1000`，总步数由断点与退火长度决定。两个潜在预测权重每 50 步按 L2、L3 末块梯度调整，退火期冻结。
+
+## 历史记录
+
 Joint v11 基于私有归档 `0f01e43`。以 `--entry-mode single` 复现 v10 入口，默认 `dual` 解耦共同核与差异核，另有零初始化共享像元核。两组共享同一数值描述、主干、采样、损失、优化与分级监控。所有新产物写入 `outputs/pd_here_s60/stage79_joint_v11`，格式 11 拒绝所有旧格式与另一入口的导出配置、预检和训练断点。见 [实测结果](docs/RESULTS.md)。
 
 ## Stage 79 联合物理观测描述与动态卷积入口

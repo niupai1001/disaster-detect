@@ -10,7 +10,7 @@ from pathlib import Path
 
 import torch
 
-from .batch import allrows, bundle, frozen, prefetch_batches, scene
+from .batch import bundle, frozen, prefetch_batches, scene
 from .census import lock
 from .data import DEST, Inputs, read, save, sha
 from .evaluation import export_encoder, load_encoder
@@ -97,30 +97,29 @@ def inputs(d, net, stats, bad):
 
 def bench(d, net, stats, bad):
     net.train()
-    rows = list(allrows(d, bad, 10))
-    # Use one identical set of sources in every arm, with value and latent support.
-    for batch_index in range(len(rows) // BS):
-        subset = rows[batch_index * BS : (batch_index + 1) * BS]
-        trial = bundle(
-            d, subset, stats, 2750, device="cpu", cross=True, cross_latent=True
-        )
-        if (
-            trial.cross is not None
-            and trial.latent is not None
-            and all(len(x[-1]) for x in trial.latent.maps)
-        ):
-            break
-    else:
-        raise ValueError("No batch covers all required supervision paths")
-    del trial
+    from .sampling import Streams
+    from .runtime import layer_norms
+
+    d.exclude = True
+    streams = Streams(d, read(DEST / "availability.json")["grid"], True)
+    rows = streams.single(10)
+    batch_index = 0
+    subset = rows[:BS]
+    pairs = {2750: streams.pairs(0)}
     graph = GraphAccel(net)
     result = {}
     for mode in ("u", "j_nocj", "j_cj"):
         b = bundle(
-            d, subset, stats, 2750, cross=mode != "u", cross_latent=mode == "j_cj"
+            d,
+            subset,
+            stats,
+            2750,
+            pair_rows=pairs[2750] if mode != "u" else None,
+            cross=mode != "u",
+            cross_latent=mode == "j_cj",
         )
         if mode == "j_cj":
-            assert all(len(x[-1]) for x in b.latent.maps)
+            assert all(len(x[-1]) for x in b.paired.latent.maps)
         # Replay the scheduled batch through real CPU worker / CUDA transfer.
         torch.manual_seed(7903)
 
@@ -131,13 +130,30 @@ def bench(d, net, stats, bad):
                 hook = net.encoder.register_forward_hook(
                     lambda mod, inp, out: calls.append((inp, out))
                 )
-            m = net(batch, *weights(2750, mode), accel)
+            m = net(
+                batch,
+                *weights(2750, mode),
+                accel,
+                cross_scale=0.5 if mode == "j_cj" else 0.0,
+            )
             if diag:
                 hook.remove()
                 expected_calls = 1 if mode == "u" else 2
                 assert len(calls) == expected_calls, (mode, len(calls))
             diag = gradients(net, m) if diag and mode != "u" else {}
             if diag:
+                batch = batch.paired
+                diag["physical_gradients"] = {
+                    k: layer_norms(net, m[k])
+                    for k in ("fine", "deep_2", "deep_3", "cross_y")
+                }
+                from .runtime import controller, measure
+
+                diag["controller_probe"] = measure(
+                    net, m, controller(), 2751, 0.5, 0.5 if mode == "j_cj" else 0.0
+                )
+                assert diag["physical_gradients"]["fine"] == [0, 0]
+                assert len(batch.loaded) == BS
                 features, desc = calls[-1][1]
                 diag["online_forwards"] = len(calls)
                 with torch.no_grad():
@@ -174,10 +190,15 @@ def bench(d, net, stats, bad):
                     t.y = original
                     from .model import value_loss
 
-                    with torch.autocast("cuda", dtype=torch.bfloat16, enabled=batch.x.is_cuda):
+                    with torch.autocast(
+                        "cuda", dtype=torch.bfloat16, enabled=batch.x.is_cuda
+                    ):
                         shuf_deep = net.readout(shuffled, deep_only=True)
                     y = net.response.predict_cross(
-                        t, batch, shuf_deep.float(), net.encoder.entry.operator(t.raw).float()
+                        t,
+                        batch,
+                        shuf_deep.float(),
+                        net.encoder.entry.operator(t.raw).float(),
                     )
                     diag["shuffle_y"] = float(value_loss(t, y, len(batch.x)))
                     if mode == "j_cj":
@@ -224,6 +245,7 @@ def bench(d, net, stats, bad):
                 rows,
                 stats,
                 [(2750, batch_index)],
+                pair_rows=pairs,
                 cross_fn=lambda _, mode=mode: mode != "u",
                 cross_latent_fn=lambda _, mode=mode: mode == "j_cj",
             )
@@ -263,7 +285,7 @@ def bench(d, net, stats, bad):
             "alloc": torch.cuda.max_memory_allocated() / 2**30,
             "reserved": torch.cuda.max_memory_reserved() / 2**30,
             "grad": diag,
-            "coverage": coverage(d, b),
+            "coverage": coverage(d, getattr(b, "paired", b)),
         }
         print(mode, result[mode], flush=True)
     return result
@@ -279,6 +301,7 @@ def cold(d, net, stats, bad):
     ][:2]
     b = bundle(d, [(i, []) for i in ids], stats, 73, cross=False)
     b.vis[0].zero_()
+    b.hole[0].fill_(True)
     opt = optim(net)
     schedule(opt, 0, 14000)
     with torch.random.fork_rng():
@@ -400,7 +423,7 @@ def check(mode="phys", seed=73, arch="base", entry_mode="single"):
     folder.mkdir(exist_ok=True, parents=True)
     path = folder / "preflight.json"
     report = {
-        "version": 15,
+        "version": 16,
         "arch": arch,
         "entry_mode": entry_mode,
         "updates": 0,
@@ -411,7 +434,7 @@ def check(mode="phys", seed=73, arch="base", entry_mode="single"):
     save(path, report)
     torch.use_deterministic_algorithms(True)
     c = read(DEST / "census.json")
-    assert c["version"] == 15 and c["index"] == sha(DEST / "index.json")
+    assert c["version"] == 16 and c["index"] == sha(DEST / "index.json")
     assert c["lock"] == lock() and c["geometry"] == sha(
         Path(__file__).with_name("geometry.py")
     )

@@ -2,7 +2,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from .batch import allrows, frozen
-from .data import DEST, OUT, ROOT, Inputs, matched, save, sha, visible
+from .data import DEST, OUT, ROOT, Inputs, matched, save, sha, read
 from .geometry import days, eligible, latent, stratum
 from .physics import identity_map, registration, channel_index
 from .physics import vocab as vocabulary
@@ -51,6 +51,7 @@ def census():
     qty = {}
     curves = {}
     from .descriptors import audit_processing
+
     states = Counter()
     platforms = defaultdict(Counter)
     counts = Counter()
@@ -112,10 +113,11 @@ def census():
                 ):
                     counts["near"] += 1
                     counts["near_landsat"] += stratum(x, y) == "landsat"
+    no_value, no_support = set(), set()
     for ix, (i, es) in enumerate(allrows(d, bad)):
         x = d.obs[i]
         a = d.get(i)
-        q = visible(a, i, 0)
+        q = a.q
         for j, g in es:
             y = d.obs[j]
             if not eligible(x, y):
@@ -125,7 +127,13 @@ def census():
             k = stratum(x, y)
             vs = [] if b.unit == "dn" else list(matched(a, b, q, g))
             z = list(latent(a, b, q))
-            for name in ("all", k, key):
+            if not any(c.size for _, c, _ in vs):
+                no_value.add((i, j))
+                if not any(len(row[0]) for row in z):
+                    no_support.add((i, j))
+            for name in (
+                ("all", k, key, "excluded_run") if k != "landsat" else ("all", k, key)
+            ):
                 t = ledger[name]
                 t["loaded"] += 1
                 for tag, n in zip(
@@ -180,6 +188,29 @@ def census():
         sampled["lost_all"] += int(bool(e) and not f)
         for j, g in e:
             sampled[lineage(d.obs[a], d.obs[j])] += 1
+    grid = read(DEST / "availability.json")["grid"]
+    streams = {}
+    for exclude in (False, True):
+        pairs = Counter(
+            (d.obs[i]["payload"] + "->" + d.obs[j]["payload"])
+            for i, j in new
+            if i in grid and j in grid and eligible(d.obs[i], d.obs[j], exclude)
+        )
+        usable = Counter(
+            d.obs[i]["payload"] + "->" + d.obs[j]["payload"]
+            for i, j in new - no_support
+            if i in grid and j in grid and eligible(d.obs[i], d.obs[j], exclude)
+        )
+        streams[str(exclude)] = dict(
+            usable_edges=sum(usable.values()),
+            usable_directions=usable,
+            usable_cross_directions=sum(
+                k.split("->")[0] != k.split("->")[1] for k in usable
+            ),
+            edges=sum(pairs.values()),
+            directions=pairs,
+            cross_directions=sum(k.split("->")[0] != k.split("->")[1] for k in pairs),
+        )
     changes = dict(
         exclusion_epoch0=sampled,
         original=sum(map(len, d.old.values())),
@@ -207,8 +238,10 @@ def census():
     save(
         DEST / "index.json",
         dict(
-            version=15,
+            version=16,
             eligible=m["eligible"],
+            no_support=sorted(no_support),
+            no_value=sorted(no_value),
             changes=changes,
             clock={i: o["_clock"] for i, o in d.obs.items()},
         ),
@@ -216,8 +249,11 @@ def census():
     save(
         DEST / "census.json",
         {
-            "version": 15,
+            "version": 16,
             "platforms": platforms,
+            "streams": streams,
+            "full_source": True,
+            "grids": Counter(n for n, _ in grid.values()),
             "processing": audit_processing(states),
             "center_mismatches": 0,
             "missing_wavelength": {

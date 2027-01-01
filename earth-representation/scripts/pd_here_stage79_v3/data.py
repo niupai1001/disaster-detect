@@ -20,7 +20,7 @@ from pd_here_stage79_v2.data import (  # noqa: F401
 )
 from torch.nn import functional as F
 
-DEST = OUT.parent / "stage79_joint_v15"
+DEST = OUT.parent / "stage79_joint_v16"
 # (physical reference, soft scale, offset). These are explicit model conventions,
 # not sensor constants. Inputs: reflectance fractions, K, linear power or radiance
 # in the upstream decoder's common units. Offset moves the origin before asinh.
@@ -63,7 +63,7 @@ def inverse(z, ref, soft, offset):
 def visible(v, key, seed):
     """Equal-budget (~25% visible) multi-scale spatial + spectral masking. Support-only."""
     if seed is None:
-        return v.q
+        return v.q, torch.zeros_like(v.q[0]), torch.zeros_like(v.q[:, 0, 0])
     rng = random.Random(f"joint:{seed}:{key}")
     avail = v.q.flatten(1).any(1).nonzero().flatten().tolist()
     if not avail:
@@ -93,8 +93,10 @@ def visible(v, key, seed):
         if n_drop > 0:
             r_b = n_drop / n_avail
             r_s = min(0.75, max(0.35, 1.0 - 0.25 / max(1e-6, 1.0 - r_b)))
+    drop = torch.zeros_like(q[:, 0, 0])
     if n_drop > 0:
-        q[rng.sample(avail, n_drop)] = False
+        drop[rng.sample(avail, n_drop)] = True
+        q[drop] = False
     # 2. Multi-scale spatial block masking: coarse 32x32 (C3) + 16x16 (C2) blocks.
     k = (224 - v.n) // 2
     on = F.pad(q.any(0), (k, 224 - v.n - k) * 2)
@@ -123,20 +125,22 @@ def visible(v, key, seed):
         keep = ~hole14.repeat_interleave(16, 0).repeat_interleave(16, 1)
         out = q & keep[k : k + v.n, k : k + v.n]
         if out.any() and (v.q & ~out).any():
-            return out
+            return out, ~keep[k : k + v.n, k : k + v.n], drop
     valid = on.flatten().nonzero().flatten().tolist()
     if len(valid) > 1:
         n_px = max(1, min(len(valid) - 1, round(len(valid) * r_s)))
         on.flatten()[rng.sample(valid, n_px)] = False
         out = q & on[k : k + v.n, k : k + v.n]
         if out.any() and (v.q & ~out).any():
-            return out
+            return out, ~on[k : k + v.n, k : k + v.n], drop
     if n_drop > 0 and q.any() and (v.q & ~q).any():
-        return q
+        return q, torch.zeros_like(q[0]), drop
     if n_avail > 1:
         q = v.q.clone()
-        q[rng.choice(avail)] = False
-        return q
+        drop.zero_()
+        drop[rng.choice(avail)] = True
+        q[drop] = False
+        return q, torch.zeros_like(q[0]), drop
     raise ValueError("Observation needs two valid samples for masked learning")
 
 
@@ -221,7 +225,13 @@ class Inputs(Legacy):
         }
 
     def _pack_view(self, v):
-        return super()._pack_view(v), v.band_names, v.platform, v.calibration, v.processing
+        return (
+            super()._pack_view(v),
+            v.band_names,
+            v.platform,
+            v.calibration,
+            v.processing,
+        )
 
     @staticmethod
     def _unpack_view(rec):
@@ -231,7 +241,8 @@ class Inputs(Legacy):
             **vars(Legacy._unpack_view(rec[0])),
             band_names=rec[1],
             platform=rec[2],
-            calibration=rec[3], processing=rec[4],
+            calibration=rec[3],
+            processing=rec[4],
         )
 
     def load(self, i):

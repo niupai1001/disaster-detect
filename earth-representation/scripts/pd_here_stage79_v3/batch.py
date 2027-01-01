@@ -70,6 +70,11 @@ def transfer(b, device="cuda"):
     if b.x.device.type == str(device):
         return b
     _transfer_scene(b, device)
+    if hasattr(b, "paired"):
+        b.paired = transfer(b.paired, device)
+    if hasattr(b, "drop"):
+        b.hole = b.hole.to(device)
+        b.drop = b.drop.to(device)
     t = b.cross
     if t is not None:
         t.cell_ids = t.cell_ids.to(device)
@@ -93,17 +98,47 @@ def transfer(b, device="cuda"):
     return b
 
 
-def bundle(d, rows, stats, seed=0, device="cuda", cross=True, cross_latent=False):
+def bundle(
+    d,
+    rows,
+    stats,
+    seed=0,
+    device="cuda",
+    cross=True,
+    cross_latent=False,
+    pair_rows=None,
+    training_pair=False,
+):
     ids = [r[0] for r in rows]
     views = [d.get(i) for i in ids]
-    masks = [visible(v, i, seed) for v, i in zip(views, ids)]
+    masks, holes, drops = zip(*(visible(v, i, seed) for v, i in zip(views, ids)))
     identity = getattr(d, "use_ids", False)
     b = scene(views, masks, [d.obs[i] for i in ids], stats, device, identity=identity)
     b.ids = ids
+    b.hole = torch.cat([pack_one(h[None], v.n) for h, v in zip(holes, views)]).to(
+        device
+    )
+    b.drop = torch.stack([F.pad(t, (0, b.x.size(2) - len(t))) for t in drops]).to(
+        device
+    )[:, None, :, None]
     b.cross = None
     b.matched = set()
     b.loaded = set()
     if not cross:
+        return b
+    if pair_rows is not None:
+        if len(pair_rows) != len(rows):
+            raise ValueError("Unbalanced stream batch")
+        b.paired = bundle(
+            d, pair_rows, stats, None, device, True, cross_latent, training_pair=True
+        )
+        if len(set(a for a, _ in b.paired.loaded)) != len(rows):
+            raise ValueError("Empty or duplicate pair source")
+        supported = b.paired.matched | set(
+            getattr(getattr(b.paired, "latent", None), "keys", ())
+        )
+        if len({a for a, _ in supported}) != len(rows):
+            raise ValueError("Pair source has no usable supervision")
         return b
     groups = []
     labels = []
@@ -124,7 +159,7 @@ def bundle(d, rows, stats, seed=0, device="cuda", cross=True, cross_latent=False
     latent_rows = []
     for i, (a, edges) in enumerate(rows):
         for dest, g in edges:
-            if seed is not None:
+            if seed is not None or training_pair:
                 from .geometry import protected
 
                 x, y = d.obs[a], d.obs[dest]
@@ -259,6 +294,7 @@ def prefetch_batches(
     cross_fn=None,
     cross_latent_fn=None,
     workers=4,
+    pair_rows=None,
     device="cuda",
 ):
     """Single-stream low-RAM async CPU batch prefetch (strictly identical to `bundle`)."""
@@ -279,6 +315,9 @@ def prefetch_batches(
             device="cpu",
             cross=use_cross,
             cross_latent=use_lat,
+            pair_rows=pair_rows[step_seed]
+            if use_cross and pair_rows is not None
+            else None,
         )
 
     if workers <= 0:
@@ -299,7 +338,7 @@ def prefetch_batches(
 
 def frozen():
     f = read(DEST / "availability.json")
-    if f.get("version") != 15 or f["manifest"] != sha(OUT / "manifest.json"):
+    if f.get("version") != 16 or f["manifest"] != sha(OUT / "manifest.json"):
         raise ValueError("Availability check belongs to another split")
     return REFERENCES, set(f["empty"])
 

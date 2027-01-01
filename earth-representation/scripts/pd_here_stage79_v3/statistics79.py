@@ -10,12 +10,14 @@ def collect():
     if set(m["train"]) & set(m["fit"] + m["h1"]):
         raise ValueError("Training site intersects evaluation")
     bad = []
+    grid = {}
     for site in m["train"]:
         ids = m["by"][site]
         empty = []
         for i in ids:
             try:
-                d.get(i)
+                v = d.get(i)
+                grid[i] = [int(v.n), float(v.q.any(0).sum()) / 224**2]
             except ValueError as exc:
                 if "empty support" not in str(exc):
                     raise
@@ -25,5 +27,10 @@ def collect():
         bad.extend(empty)
     save(
         DEST / "availability.json",
-        {"version": 15, "manifest": sha(OUT / "manifest.json"), "empty": sorted(bad)},
+        {
+            "version": 16,
+            "manifest": sha(OUT / "manifest.json"),
+            "empty": sorted(bad),
+            "grid": grid,
+        },
     )

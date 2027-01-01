@@ -5,13 +5,15 @@ from pathlib import Path
 
 import torch
 
-from .batch import allrows, bundle, frozen, prefetch_batches
+from .batch import frozen, prefetch_batches
 from .census import lock
 from .data import DEST, Inputs, read, save, sha
 from .evaluation import export_encoder, contract
 from .geometry import stratum, lineage
 from .health import diagnose
 from .model import GraphAccel, Model
+
+from .sampling import Streams
 
 BS = 20
 
@@ -42,13 +44,13 @@ def signature(arch="base", entry_mode="single"):
     return {
         "lock": lock(),
         "availability": sha(DEST / "availability.json"),
-        "format": 15,
+        "format": 16,
         "index": sha(DEST / "index.json"),
         "arch": arch,
         "entry_mode": entry_mode,
         "contract": contract(arch, entry_mode),
         "fixed_panels": {p: panel_hash(p) for p in ("S2_MSI", "S1_SAR", "L8_TIRS")},
-        "budget": [BS, 250, 500, 999, 1000, 1999, 1e-4, 3e-5, 2e-4],
+        "budget": [BS, 250, 500, 999, 1000, 1999, 4e-5, 1e-4],
         "legacy": legacy_hashes(),
         "census": sha(DEST / "census.json"),
         "code": {
@@ -123,16 +125,10 @@ def optim(net):
             "warm": w,
         }
         for k, p, lr, e, w in [
-            ("backbone_shallow", backbone_shallow, 1e-4, 250 if wide else 500, 500),
-            (
-                "backbone_deep",
-                backbone_deep,
-                1e-4 if wide else 3e-5,
-                250 if wide else 500,
-                500,
-            ),
-            ("entry", entry, 2e-4, 250, 250),
-            ("heads", head, 2e-4, 0, 250),
+            ("backbone_shallow", backbone_shallow, 4e-5, 500, 500),
+            ("backbone_deep", backbone_deep, 4e-5, 500, 500),
+            ("entry", entry, 1e-4, 250, 250),
+            ("heads", head, 1e-4, 0, 250),
         ]
     ]
     return torch.optim.AdamW(groups, fused=True, weight_decay=0.04)
@@ -218,7 +214,16 @@ def weights(i, mode):
     return z, p
 
 
-def schedule(opt, i, total):
+def decay_length(total, steps=None):
+    if steps is None:
+        steps = 2000 if total >= 4000 else max(1, total // 7)
+    if not 1 <= steps <= total:
+        raise ValueError("invalid decay length")
+    return steps
+
+
+def schedule(opt, i, total, decay_steps=None):
+    decay = decay_length(total, decay_steps)
     for g in opt.param_groups:
         j = i - g["start"]
         if g.get("active") != (j >= 0):
@@ -228,20 +233,15 @@ def schedule(opt, i, total):
         warm = g["warm"]
         if j < 0:
             g["lr"] = 0.0
-        elif j < warm:
-            g["lr"] = g["peak"] * j / max(1, warm - 1)
+        elif i >= total - decay:
+            g["lr"] = g["peak"] * (total - 1 - i) / max(1, decay - 1)
         else:
-            start = g["start"] + warm - 1
-            g["lr"] = (
-                g["peak"]
-                * (1 + math.cos(math.pi * (i - start) / max(1, total - 1 - start)))
-                / 2
-            )
+            g["lr"] = g["peak"] * min(1, j / max(1, warm - 1))
 
 
 def gradients(net, m, self_weight=0.5):
     a = m["fine"] + 0.5 * m["deep"] + self_weight * m["self_f"]
-    b = m["cross_y"] + 0.5 * m.get("cross_f", 0)
+    b = 0.5 * m["cross_y"] + 0.5 * m.get("cross_f", 0)
     out = {}
     for name, mod in [("entry", net.encoder.entry), ("backbone", net.encoder.layers)]:
         ps = list(mod.parameters())
@@ -260,82 +260,76 @@ def gradients(net, m, self_weight=0.5):
     return out
 
 
-def calibrate_self_scale(net, d, stats, bad, step=500, n_batches=4, rho=0.5):
-    """One-shot zero-update gradient-norm calibration on L2[-1] (Stage 73B principle)."""
-    import statistics as st
-
-    shared = list(net.encoder.layers[2].blocks[-1].parameters())
-    saved_req = [p.requires_grad for p in net.parameters()]
-    saved_ver = [p._version for p in net.parameters()]
-    devices = [0] if next(net.parameters()).is_cuda else []
-    ratios = []
-    gp_list = []
-    gj_list = []
-    span = len(d.m["train"]) // BS
-    try:
-        for p in net.parameters():
-            p.requires_grad_(False)
-        for p in shared:
-            p.requires_grad_(True)
-        with torch.random.fork_rng(devices=devices):
-            ep = step // span
-            rows = list(allrows(d, bad, ep))
-            for k in range(n_batches):
-                j = step + k
-                if j // span != ep:
-                    ep = j // span
-                    rows = list(allrows(d, bad, ep))
-                slot = j % span
-                b = bundle(
-                    d,
-                    rows[slot * BS : (slot + 1) * BS],
-                    stats,
-                    j,
-                    device=next(net.parameters()).device,
-                    cross=False,
-                    cross_latent=False,
-                )
-                m = net(b, sf=1.0, cf=0.0, accel=None, self_scale=1.0)
-                gp_t = torch.autograd.grad(
-                    m["fine"] + 0.5 * m["deep"],
-                    shared,
-                    retain_graph=True,
-                    allow_unused=True,
-                )
-                gj_t = torch.autograd.grad(
-                    m["self_f"], shared, retain_graph=False, allow_unused=True
-                )
-                gp = sum(
-                    g.float().square().sum() for g in gp_t if g is not None
-                ).sqrt().item()
-                gj = sum(
-                    g.float().square().sum() for g in gj_t if g is not None
-                ).sqrt().item()
-                del m, b, gp_t, gj_t
-                if gp > 1e-8 and gj > 1e-8 and math.isfinite(gp) and math.isfinite(gj):
-                    gp_list.append(gp)
-                    gj_list.append(gj)
-                    ratios.append(rho * gp / gj)
-    finally:
-        for p, req in zip(net.parameters(), saved_req):
-            p.requires_grad_(req)
-        net.zero_grad(set_to_none=True)
-    assert saved_ver == [p._version for p in net.parameters()], "Calibration mutated weights"
-    j_scale = float(min(10.0, max(0.1, st.median(ratios)))) if ratios else 1.0
+def controller():
     return dict(
-        j_scale=j_scale,
-        raw_median=float(st.median(ratios)) if ratios else 1.0,
-        gp_median=float(st.median(gp_list)) if gp_list else 0.0,
-        gj_median=float(st.median(gj_list)) if gj_list else 0.0,
-        batches=len(ratios),
+        lambda_s=0.5,
+        lambda_c=0.5,
+        m_s=None,
+        m_c=None,
+        counts=dict(s=0, c=0),
+        last_step=-1,
     )
+
+
+def layer_norms(net, loss):
+    groups = [list(net.encoder.layers[k].blocks[-1].parameters()) for k in (2, 3)]
+    grads = torch.autograd.grad(
+        loss, groups[0] + groups[1], retain_graph=True, allow_unused=True
+    )
+    return [
+        math.sqrt(sum(float(x.float().square().sum()) for x in gs if x is not None))
+        for gs in (grads[: len(groups[0])], grads[len(groups[0]) :])
+    ]
+
+
+def adjust(state, key, step, base, aux, effective, decaying=False):
+    if decaying or effective <= 0 or min(*base, *aux) <= 1e-8:
+        return None
+    if not all(math.isfinite(x) for x in [*base, *aux]):
+        raise FloatingPointError("gradient controller")
+    rho, cap = {"s": (0.25, 0.50), "c": (0.15, 0.35)}[key]
+    ratios = [effective * a / b for a, b in zip(aux, base)]
+    r = sum(math.log(x + 1e-8) for x in ratios) / 2
+    old = state["m_" + key]
+    m = r if old is None else 0.8 * old + 0.2 * r
+    state["m_" + key] = m
+    lam = state["lambda_" + key]
+    factor = (
+        cap / max(ratios)
+        if max(ratios) > cap
+        else math.exp(
+            max(math.log(0.8), min(math.log(1.25), 0.2 * (math.log(rho) - m)))
+        )
+    )
+    new = max(0.05, min(3.0, lam * factor))
+    state["lambda_" + key] = new
+    state["counts"][key] += 1
+    state["last_step"] = step
+    return dict(
+        base=base,
+        aux=aux,
+        effective=effective,
+        ratios=ratios,
+        ema=m,
+        previous=lam,
+        next_weight=new,
+    )
+
+
+def measure(net, m, state, i, ws, wc):
+    base = layer_norms(net, m["fine"] + 0.5 * m["deep"] + 0.5 * m.get("cross_y", 0))
+    return {
+        key: adjust(state, key, i, base, layer_norms(net, m[name]), w)
+        for name, key, w in [("self_f", "s", ws), ("cross_f", "c", wc)]
+        if w and name in m
+    }
 
 
 def checkpoint(path, net, opt, i, args, history):
     tmp = path.with_suffix(".tmp")
     torch.save(
         {
-            "version": 15,
+            "version": 16,
             "signature": signature(args["arch"], args["entry_mode"]),
             "step": i,
             "config": args,
@@ -352,15 +346,25 @@ def checkpoint(path, net, opt, i, args, history):
     tmp.replace(path)
 
 
-def restore(path, net, opt, args, prefix):
+def restore(path, net, opt, args, prefix, fork=False):
     ck = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
-    assert ck.get("version") == 15 and ck["signature"] == signature(
+    assert ck.get("version") == 16 and ck["signature"] == signature(
         args["arch"], args["entry_mode"]
     )
     old = ck["config"]
-    for k in ("arch", "entry_mode", "desc_mode", "total_steps", "seed", "execution"):
+    for k in ("arch", "entry_mode", "desc_mode", "seed", "execution"):
         assert old[k] == args[k]
-    if prefix:
+    if fork:
+        assert ck["step"] == args["total_steps"] - args["decay_steps"]
+        assert (
+            dict(old, total_steps=args["total_steps"], decay_steps=args["decay_steps"])
+            == args
+        )
+    elif prefix:
+        assert (
+            old["total_steps"] == args["total_steps"]
+            and old["decay_steps"] == args["decay_steps"]
+        )
         assert ck["step"] == 500 and ck["history"][-1]["teacher_synced"]
     else:
         assert old == args
@@ -480,7 +484,7 @@ def require_gate(mode, seed, arch="base", entry_mode="single"):
         raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
     gate = read(result)
     if not (
-        gate.get("version") == 15
+        gate.get("version") == 16
         and gate.get("passed") is True
         and gate.get("updates") == 0
         and gate["descriptor"] == mode
@@ -497,7 +501,7 @@ def require_gate(mode, seed, arch="base", entry_mode="single"):
     return folder
 
 
-def run(name, stop_at, init_prefix, resume, **args):
+def run(name, stop_at, init_prefix, resume, fork_decay_from=None, **args):
     checked = require_gate(
         args["desc_mode"], args["seed"], args["arch"], args["entry_mode"]
     )
@@ -505,11 +509,20 @@ def run(name, stop_at, init_prefix, resume, **args):
         Path(name).name == name
         and name.startswith("s79joint_")
         and not name.startswith("s79joint_ep00_")
-        and not (resume and init_prefix)
+        and sum(map(bool, [resume, init_prefix, fork_decay_from])) <= 1
     )
     folder = DEST / name
     folder.mkdir(exist_ok=resume)
+    if fork_decay_from:
+        ck = torch.load(
+            fork_decay_from, map_location="cpu", weights_only=True, mmap=True
+        )
+        if ck.get("version") != 16 or not args.get("decay_steps"):
+            raise ValueError("v16 fork requires explicit decay length")
+        args["total_steps"] = ck["step"] + args["decay_steps"]
+        del ck
     total = args["total_steps"]
+    decay = args["decay_steps"] = decay_length(total, args.get("decay_steps"))
     end = total if stop_at is None else stop_at
     mode = args["pair_mode"]
     assert 0 < end <= total and total > 500
@@ -523,7 +536,7 @@ def run(name, stop_at, init_prefix, resume, **args):
     net = (
         Model(True, args["desc_mode"], args["arch"], args["entry_mode"]).cuda().train()
     )
-    if not (resume or init_prefix):
+    if not (resume or init_prefix or fork_decay_from):
         # Start from the exact encoder evaluated at step zero.
         gated = torch.load(
             checked / "ema_0.pt", map_location="cpu", weights_only=True, mmap=True
@@ -540,11 +553,20 @@ def run(name, stop_at, init_prefix, resume, **args):
         wide=args["arch"] == "scratch_wide",
         base=diagnose(net.encoder, panel),
         epochs=[],
+        controller=controller(),
+        exposure={},
     )
     path = folder / "resume.pt"
     i, h = (
-        restore(init_prefix or path, net, opt, args, bool(init_prefix))
-        if (resume or init_prefix)
+        restore(
+            fork_decay_from or init_prefix or path,
+            net,
+            opt,
+            args,
+            bool(init_prefix),
+            bool(fork_decay_from),
+        )
+        if (resume or init_prefix or fork_decay_from)
         else (0, [])
     )
     accel = GraphAccel(net) if args["execution"] == "graph" else None
@@ -588,37 +610,45 @@ def run(name, stop_at, init_prefix, resume, **args):
     span, rem = divmod(len(d.m["train"]), BS)
     if rem or not span:
         raise ValueError("Training sites must fill complete batches")
+    streams = Streams(
+        d,
+        read(DEST / "availability.json")["grid"],
+        mode != "u",
+        args["seed"],
+        latent=mode == "j_cj",
+    )
+    ctrl = net.monitor["controller"]
+    counts = net.monitor["exposure"]
     while i < end:
         ep = i // span
-        rows = list(allrows(d, bad, ep))
+        rows = streams.single(ep)
         tasks = [(j, j % span) for j in range(i, min(end, (ep + 1) * span))]
+        pair_rows = {
+            j: streams.pairs(j - 1001) for j, _ in tasks if mode != "u" and j > 1000
+        }
         for j, b in prefetch_batches(
             d,
             rows,
             stats,
             tasks,
             bs=BS,
+            pair_rows=pair_rows,
             cross_fn=lambda j: weights(j, mode)[1] > 0,
             cross_latent_fn=lambda j: mode == "j_cj",
         ):
             assert i == j
-            schedule(opt, i, total)
+            schedule(opt, i, total, decay)
             sf, cf = weights(i, mode)
-            j_scale = float(net.monitor.get("j_scale", 0.5))
-            self_scale = 2.0 * j_scale
+            ws = 2 * sf * ctrl["lambda_s"]
+            wc = 2 * cf * ctrl["lambda_c"] if mode == "j_cj" else 0.0
+            sample = i % 50 == 1 and i < total - decay and (ws or wc)
             opt.zero_grad(set_to_none=True)
             m = net(
-                b,
-                sf,
-                cf,
-                None if cf and i % 250 == 1 else accel,
-                self_scale=self_scale,
+                b, ws, 0.5 if cf else 0.0, None if sample else accel, cross_scale=wc
             )
-            diag = (
-                gradients(net, m, self_weight=sf * self_scale)
-                if "cross_y" in m and i % 250 == 1
-                else {}
-            )
+            diag = measure(net, m, ctrl, i, ws, wc) if sample else {}
+            for k in b.ids:
+                counts[k] = counts.get(k, 0) + 1
             if (
                 not finite_record(diag)
                 or not torch.isfinite(
@@ -635,7 +665,7 @@ def run(name, stop_at, init_prefix, resume, **args):
                 torch._foreach_lerp_(
                     list(net.teacher.parameters()),
                     list(net.encoder.parameters()),
-                    0.004 - 0.002 * (1 - math.cos(math.pi * i / (total - 1))),
+                    0.004 - 0.0015 * (1 - math.cos(math.pi * i / (total - 1))),
                 )
             if not finite_parameters(net):
                 fail("Nonfinite parameters")
@@ -643,14 +673,27 @@ def run(name, stop_at, init_prefix, resume, **args):
             h.append(
                 dict(
                     step=i,
-                    coverage=coverage(d, b),
+                    coverage=coverage(d, getattr(b, "paired", b)),
+                    lambda_s=ws,
+                    lambda_c=wc,
                     grad=diag,
                     **{k: float(z.detach()) for k, z in m.items()},
                 )
             )
             del m
-            if i % span == 0 or i in (100, 250, 500, 2000, 4000, 8000, 14000, end):
-                h[-1].update(track())
+            if i % span == 0 or i in (
+                100,
+                250,
+                500,
+                2000,
+                3000,
+                4000,
+                8000,
+                12000,
+                14000,
+                end,
+            ):
+                h[-1].update(track(), sampling=streams.audit(counts))
                 if not finite_record(h[-1]):
                     fail("Nonfinite online or teacher diagnostics")
                 warn = warnings_for(h[-1]["online"])
@@ -674,11 +717,6 @@ def run(name, stop_at, init_prefix, resume, **args):
                     net.teacher.load_state_dict(net.encoder.state_dict(), strict=True)
                     h[-1]["ema"] = diagnose(net.teacher, panel)
                     h[-1]["teacher_synced"] = True
-                    cal_info = calibrate_self_scale(net, d, stats, bad, step=500)
-                    net.monitor["j_scale"] = cal_info["j_scale"]
-                    net.monitor["self_calibration"] = cal_info
-                    h[-1]["self_calibration"] = cal_info
-                    print("CALIBRATE_SELF_L2_LAST", cal_info, flush=True)
                 if i in (500, 2000, 4000, 8000, end):
                     h[-1]["ema_extra"] = extra_panels()
                     if not all(
@@ -703,11 +741,14 @@ def run(name, stop_at, init_prefix, resume, **args):
                     if reason:
                         fail(reason)
 
-            if i in (500, 2000, 4000, 8000, 14000, total):
+            if i in (500, 2000, 3000, 4000, 8000, 12000, 14000, total):
                 snap()
-            if i % 750 == 0 or i in (500, 2000, 4000, 8000, 14000, end):
+            if i % 750 == 0 or i in (500, 2000, 3000, 4000, 8000, 12000, 14000, end):
                 checkpoint(path, net, opt, i, args, h)
         save(folder / "history.json", h)
-        save(folder / "status.json", {"step": i, "total": total})
+        save(
+            folder / "status.json",
+            {"step": i, "total": total, "sampling": streams.audit(counts)},
+        )
         print(i, h[-1], flush=True)
     export_encoder(net.teacher, folder / "ema_last.pt", stats, i)
