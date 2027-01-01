@@ -37,6 +37,19 @@ if __name__ == "__main__":
         run(**vars(parser.parse_args()))
         sys.exit(0)
 
+    if mode in ("v19-probe", "v19-cond-swap"):
+        import argparse
+        from pd_here_stage79_v3.probe19 import run_cond_swap, run_probe
+
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--ckpt", required=True, type=Path)
+        parser.add_argument("--out", required=True, type=Path)
+        parser.add_argument("--gpu", default=None)
+        parsed = parser.parse_args()
+        fn = run_probe if mode == "v19-probe" else run_cond_swap
+        fn(parsed.ckpt, parsed.out)
+        sys.exit(0)
+
     def _safe_try_pin_gpu(lvs, device, max_bytes=10 * 1024**3):
         """Cap pinned VRAM so Windows WDDM never spills tensors into shared system RAM."""
         if device.type != "cuda":

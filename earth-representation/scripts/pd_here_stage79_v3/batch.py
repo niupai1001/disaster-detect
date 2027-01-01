@@ -70,6 +70,9 @@ def transfer(b, device="cuda"):
     if b.x.device.type == str(device):
         return b
     _transfer_scene(b, device)
+    if hasattr(b, "xpair"):
+        from .xjepa import move_pair
+        move_pair(b.xpair,device)
     if hasattr(b, "own"):
         b.own, b.fold = b.own.to(device), b.fold.to(device)
     if hasattr(b, "paired"):
@@ -131,6 +134,10 @@ def bundle(
     if pair_rows is not None:
         if not pair_rows:
             raise ValueError("Unbalanced stream batch")
+        if getattr(d,"xjepa",False):
+            from .xjepa import make_pair
+            b.xpair=make_pair(d,pair_rows,device)
+            return b
         b.paired = bundle(
             d, pair_rows, stats, None, device, True, cross_latent, training_pair=True
         )
@@ -358,7 +365,7 @@ def prefetch_batches(
 
 def frozen():
     f = read(DEST / "availability.json")
-    if f.get("version") != 18 or f["manifest"] != sha(OUT / "manifest.json"):
+    if f.get("version") != 19 or f["manifest"] != sha(OUT / "manifest.json"):
         raise ValueError("Availability check belongs to another split")
     return REFERENCES, set(f["empty"])
 

@@ -44,22 +44,23 @@ def signature(arch="base", entry_mode="single"):
     return {
         "lock": lock(),
         "availability": sha(DEST / "availability.json"),
-        "format": 18,
+        "format": 19,
         "index": sha(DEST / "index.json"),
         "arch": arch,
         "entry_mode": entry_mode,
         "contract": contract(arch, entry_mode),
         "fixed_panels": {p: panel_hash(p) for p in ("S2_MSI", "S1_SAR", "L8_TIRS")},
-        "budget": [BS, 10, 12000, 250, 14000, 16000, 4e-5, 1e-4, 3.0],
+        "budget": [BS, 20, 14000, 2000, 500, 1000, 4e-5, 1e-4, 0.15, 0.30],
         "legacy": legacy_hashes(),
         "census": sha(DEST / "census.json"),
         "code": {
             str(p.relative_to(base.parent)): sha(p)
             for p in [
-                *base.glob("*.py"),
-                *base.parent.glob("*stage79_v3.py"),
+                *sorted(base.glob("*.py")),
+                *sorted(base.parent.glob("*stage79_v3.py")),
                 base.parent / "gate79_v3.py",
                 base.parent / "joint18.py",
+                base.parent / "joint19.py",
                 base.parent / "eval_eo_scorecard.py",
                 *sorted((base.parent / "eo_scorecard").glob("*.py")),
                 base.parent / "pd_here_stage76/model.py",
@@ -109,6 +110,8 @@ def optim(net):
     ]
     if net.cross_latent is not None:
         head.extend(net.cross_latent.parameters())
+    if getattr(net, "predictor", None) is not None:
+        head.extend(net.predictor.parameters())
     all_params = entry + backbone_shallow + backbone_deep + head
     assert (
         len(set(map(id, all_params)))
@@ -339,7 +342,7 @@ def checkpoint(path, net, opt, i, args, history):
     tmp = path.with_suffix(".tmp")
     torch.save(
         {
-            "version": 18,
+            "version": 19,
             "signature": signature(args["arch"], args["entry_mode"]),
             "step": i,
             "config": args,
@@ -358,7 +361,7 @@ def checkpoint(path, net, opt, i, args, history):
 
 def restore(path, net, opt, args, prefix, fork=False):
     ck = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
-    assert ck.get("version") == 18 and ck["signature"] == signature(
+    assert ck.get("version") == 19 and ck["signature"] == signature(
         args["arch"], args["entry_mode"]
     )
     old = ck["config"]
@@ -484,7 +487,7 @@ def validate_card(folder):
 def partitions():
     from .data import V17
 
-    base = V17 if DEST.name == "stage79_joint_v18" else DEST
+    base = V17 if DEST.name == "stage79_joint_v19" else DEST
     return {p.name: sha(p) for p in sorted((base / "partitions").glob("*.json"))}
 
 
@@ -497,7 +500,7 @@ def require_gate(mode, seed, arch="base", entry_mode="single"):
         raise RuntimeError(f"Run gate79_v3.py --desc-mode {mode} --seed {seed} first")
     gate = read(result)
     if not (
-        gate.get("version") == 18
+        gate.get("version") == 19
         and gate.get("passed") is True
         and gate.get("updates") == 0
         and gate["descriptor"] == mode
@@ -560,57 +563,177 @@ def diagnostic18(net, m):
     }
 
 
-def run(name, fork_v17_from_path, resume=False, stop_at=16000, **args):
-    from .model import forward18
-    from .sampling import SiteStreams
-    from .calibration import META, digest
+def all_layer_norms(net, loss):
+    groups = [list(net.encoder.entry.parameters())] + [
+        list(net.encoder.layers[k].blocks[-1].parameters()) for k in range(4)
+    ]
+    grads = torch.autograd.grad(
+        loss, sum(groups, []), retain_graph=True, allow_unused=True
+    )
+    it = iter(grads)
+    out = []
+    for g in groups:
+        vals = [next(it) for _ in g]
+        out.append(
+            math.sqrt(sum(float(x.float().square().sum()) for x in vals if x is not None))
+        )
+    return out  # [entry, L0, L1, L2, L3]
 
+
+def adjust19(state, step, base_all, aux_all, effective, decaying=False):
+    # Monitor L0..L3 (indices 1..4) and entry (index 0); control on active backbone layers.
+    if decaying or effective <= 0:
+        return None
+    if not all(math.isfinite(x) for x in [*base_all, *aux_all]):
+        raise FloatingPointError("gradient controller")
+    active = [
+        k for k in range(1, 5) if base_all[k] > 1e-8 and aux_all[k] > 1e-8
+    ]
+    if not active:
+        return None
+    rho, cap = 0.15, 0.30
+    ratios = [
+        effective * aux_all[k] / base_all[k] if base_all[k] > 1e-8 else 0.0
+        for k in range(5)
+    ]
+    active_ratios = [ratios[k] for k in active]
+    deepest = ratios[active[-1]]
+    peak = max(active_ratios)
+    r = math.log(deepest + 1e-8)
+    old = state["m_c"]
+    m = r if old is None else 0.8 * old + 0.2 * r
+    state["m_c"] = m
+    lam = state["lambda_c"]
+    factor = (
+        cap / peak
+        if peak > cap
+        else math.exp(
+            max(math.log(0.8), min(math.log(1.25), 0.2 * (math.log(rho) - m)))
+        )
+    )
+    new = max(0.05, min(1.5, lam * factor))
+    state["lambda_c"] = new
+    state["counts"]["c"] += 1
+    state["last_step"] = step
+    return dict(
+        layers=["entry", "L0", "L1", "L2", "L3"],
+        active_layers=[f"L{k-1}" for k in active],
+        base=base_all,
+        aux=aux_all,
+        effective=effective,
+        ratios=ratios,
+        deepest_ratio=deepest,
+        max_active_ratio=peak,
+        ema=m,
+        previous=lam,
+        next_weight=new,
+    )
+
+
+def measure19(net, m, state, i, ws, wc, decay_start=math.inf):
+    if not control_ready(i, ws, wc, decay_start):
+        return {}
+    out = {}
+    phys_loss = m["fine"] + 0.5 * m["deep"] + 0.1 * m["band_local"]
+    if ws and "self_f" in m and i >= 999:
+        base_s = layer_norms(net, phys_loss)
+        out["s"] = adjust(state, "s", i, base_s, layer_norms(net, m["self_f"]), ws)
+    if wc and "xjepa" in m and i >= 1999:
+        single_loss = m.get("single", phys_loss + ws * m.get("self_f", 0.0))
+        base_all = all_layer_norms(net, single_loss)
+        aux_all = all_layer_norms(net, m["xjepa"])
+        out["c"] = adjust19(state, i, base_all, aux_all, wc)
+    return out
+
+
+def require_gate19():
     if not __debug__:
-        raise RuntimeError("Assertions required")
-    gate = read(DEST / "preflight.json")
-    assert gate["version"] == 18 and gate["updates"] == 0 and gate["passed"] is True
-    assert gate["signature"] == signature() and gate["metadata_sha"] == digest(META)
-    assert gate["partitions"] == partitions() and len(partitions()) == 10
-    assert Path(name).name == name and name.startswith("s79joint_v18_")
-    assert bool(resume) != bool(fork_v17_from_path)
-    assert args["pair_mode"] in ("j_fix", "u_eq")
-    total, decay, end = 16000, 2000, stop_at
-    args.update(
+        raise RuntimeError("Run without -O to enforce dataset and geometry checks")
+    path = DEST / "preflight.json"
+    if not path.is_file():
+        raise RuntimeError("Run joint19.py check first")
+    gate = read(path)
+    if not (
+        gate.get("version") == 19
+        and gate.get("passed") is True
+        and gate.get("updates") == 0
+        and gate.get("signature") == signature()
+        and gate.get("export_sha") == sha(DEST / "ema_0.pt")
+        and gate.get("support_sha") == sha(DEST / "support19.json")
+        and gate.get("sampling_sha") == sha(DEST / "sampling_plan.json")
+        and gate.get("partitions") == partitions()
+        and len(partitions()) == 10
+    ):
+        raise RuntimeError("Failed, stale or incomplete v19 step-zero gate")
+    return gate
+
+
+def run(
+    name,
+    pair_mode="j_xjepa",
+    total_steps=14000,
+    stop_at=None,
+    decay_steps=None,
+    seed=73,
+    resume=False,
+    **extra,
+):
+    from .sampling19 import Streams19
+    from .xjepa import Joint19, spatial_variance
+
+    if extra:
+        raise ValueError(f"Unsupported arguments for v19: {sorted(extra)}")
+    gate = require_gate19()
+    assert Path(name).name == name and name.startswith("s79joint_v19_")
+    assert pair_mode in ("u", "j_xjepa")
+    total = int(total_steps)
+    decay = decay_length(total, decay_steps)
+    end = total if stop_at is None else int(stop_at)
+    assert 0 < end <= total and total > 2000
+    args = dict(
         arch="base",
         entry_mode="single",
         desc_mode="phys",
-        seed=73,
+        pair_mode=pair_mode,
+        seed=int(seed),
         execution="graph",
         total_steps=total,
         decay_steps=decay,
-        metadata_sha=gate["metadata_sha"],
+        support_sha=gate["support_sha"],
+        sampling_sha=gate["sampling_sha"],
     )
     torch.use_deterministic_algorithms(True)
-    torch.manual_seed(73)
-    random.seed(73)
+    torch.manual_seed(args["seed"])
+    random.seed(args["seed"])
     d = Inputs()
+    d.xjepa = pair_mode == "j_xjepa"
     stats, bad = frozen()
-    panel = fixed(d, stats, bad)
-    net = Model(False).cuda().train()
+    net = Joint19(True, "phys", "base", "single").cuda().train()
+    if not resume:
+        gated = torch.load(
+            DEST / "ema_0.pt", map_location="cpu", weights_only=True, mmap=True
+        )
+        assert gated["version"] == 19
+        net.encoder.load_state_dict(gated["encoder"], strict=True)
+        net.teacher.load_state_dict(gated["encoder"], strict=True)
+        del gated
     opt = optim(net)
-    ref, meta = readout18()
-    streams = SiteStreams(
-        d, read(DEST / "availability.json")["grid"], meta["site_fold"]
+    schedule(opt, 0, total, decay)
+    panel = fixed(d, stats, bad)
+    net.monitor = dict(
+        hash=panel.panel_hash,
+        mode="phys",
+        wide=False,
+        base=diagnose(net.encoder, panel),
+        epochs=[],
+        controller=controller(),
+        exposure={},
     )
     folder = DEST / name
     folder.mkdir(exist_ok=resume)
     path = folder / "resume.pt"
-    net.monitor = dict(hash=panel.panel_hash)
-    i, h = (
-        restore(path, net, opt, args, False)
-        if resume
-        else fork_v17_from(fork_v17_from_path, net, opt)
-    )
-    assert i >= 12000 and i < end <= total and net.monitor["hash"] == panel.panel_hash
-    if not resume:
-        net.monitor["exposure"] = {}
-    accel = GraphAccel(net, pair_size=10)
-    mode = args["pair_mode"]
+    i, h = restore(path, net, opt, args, False) if resume else (0, [])
+    accel = GraphAccel(net, pair_size=20)
 
     def snap():
         export_encoder(net.teacher, folder / f"ema_{i}.pt", stats, i)
@@ -640,23 +763,30 @@ def run(name, fork_v17_from_path, resume=False, stop_at=16000, **args):
     if not resume:
         start = track()
         start["cos_warning"] = warnings_for(start["online"])
-        if i == 0:
-            start["ema_extra"] = extra_panels()
-            if not finite_record(start) or not finite_parameters(net):
-                fail("Nonfinite initialization")
-            h.append(start)
-            save(folder / "history.json", h)
+        start["ema_extra"] = extra_panels()
+        if not finite_record(start) or not finite_parameters(net):
+            fail("Nonfinite initialization")
+        h.append(start)
+        save(folder / "history.json", h)
         save(folder / "start_geometry.json", start)
         snap()
     span, rem = divmod(len(d.m["train"]), BS)
     if rem or not span:
         raise ValueError("Training sites must fill complete batches")
+    streams = Streams19(
+        d, read(DEST / "availability.json")["grid"], pair_mode == "j_xjepa", args["seed"]
+    )
+    ctrl = net.monitor["controller"]
     counts = net.monitor["exposure"]
     while i < end:
         ep = i // span
         rows = streams.single(ep)
         tasks = [(j, j % span) for j in range(i, min(end, (ep + 1) * span))]
-        pair_rows = {j: streams.pairs(j - 12000) for j, _ in tasks}
+        pair_rows = {
+            j: streams.pairs(j - 1001)
+            for j, _ in tasks
+            if pair_mode == "j_xjepa" and j > 1000
+        }
         for j, b in prefetch_batches(
             d,
             rows,
@@ -664,20 +794,25 @@ def run(name, fork_v17_from_path, resume=False, stop_at=16000, **args):
             tasks,
             bs=BS,
             pair_rows=pair_rows,
-            cross_fn=lambda j: True,
+            cross_fn=lambda j: pair_mode == "j_xjepa" and weights(j, pair_mode)[1] > 0,
             cross_latent_fn=lambda j: False,
         ):
             assert i == j
             schedule(opt, i, total, decay)
-            sample = i % 50 == 1
+            sf, cf = weights(i, pair_mode)
+            ws = 2 * sf * ctrl["lambda_s"]
+            wc = 2 * cf * ctrl["lambda_c"] if pair_mode == "j_xjepa" else 0.0
+            sample = i % 50 == 1 and control_ready(i, ws, wc, total - decay)
+            diag_buf = [] if (sample and wc > 0) else None
             opt.zero_grad(set_to_none=True)
-            weight = meta["lambda_aux"] * min(1.0, (i - 11999) / 250)
-            m = forward18(net, b, ref, mode, weight, None if sample else accel)
-            diag = diagnostic18(net, m) if sample else {}
+            m = net(b, ws, wc, None if sample else accel, diagnostic=diag_buf)
+            diag = measure19(net, m, ctrl, i, ws, wc, total - decay) if sample else {}
+            svar = spatial_variance(diag_buf) if diag_buf else {}
             for k in b.ids:
                 counts[k] = counts.get(k, 0) + 1
             if (
                 not finite_record(diag)
+                or not finite_record(svar)
                 or not torch.isfinite(
                     torch.stack([t.detach().float() for t in m.values()])
                 ).all()
@@ -697,13 +832,15 @@ def run(name, fork_v17_from_path, resume=False, stop_at=16000, **args):
             if not finite_parameters(net):
                 fail("Nonfinite parameters")
             i += 1
+            cov = b.xpair.coverage if hasattr(b, "xpair") else {}
             h.append(
                 dict(
                     step=i,
-                    coverage=coverage(d, getattr(b, "paired", b)),
-                    lambda_s=3.0,
-                    lambda_aux=weight,
+                    coverage=cov,
+                    lambda_s=ws,
+                    lambda_c=wc,
                     grad=diag,
+                    spatial=svar,
                     **{k: float(z.detach()) for k, z in m.items()},
                 )
             )
@@ -717,7 +854,6 @@ def run(name, fork_v17_from_path, resume=False, stop_at=16000, **args):
                 4000,
                 8000,
                 12000,
-                13000,
                 14000,
                 end,
             ):
@@ -732,10 +868,9 @@ def run(name, fork_v17_from_path, resume=False, stop_at=16000, **args):
                 if i == 500:
                     h[-1]["prefix_cos_warning"] = warn
                     z = h[-1]["online"]
-                    wide_mon = net.monitor.get("wide", False)
                     if not (
-                        not unhealthy(z, net.monitor["base"], 2, wide_mon)
-                        and not unhealthy(z, net.monitor["base"], 3, wide_mon)
+                        not unhealthy(z, net.monitor["base"], 2, False)
+                        and not unhealthy(z, net.monitor["base"], 3, False)
                         and not any(
                             degraded(z, net.monitor["base"], lv) for lv in (2, 3)
                         )
@@ -745,7 +880,7 @@ def run(name, fork_v17_from_path, resume=False, stop_at=16000, **args):
                     net.teacher.load_state_dict(net.encoder.state_dict(), strict=True)
                     h[-1]["ema"] = diagnose(net.teacher, panel)
                     h[-1]["teacher_synced"] = True
-                if i in (500, 2000, 4000, 8000, end):
+                if i in (500, 2000, 4000, 8000, 14000, end):
                     h[-1]["ema_extra"] = extra_panels()
                     if not all(
                         math.isfinite(q)
@@ -762,23 +897,19 @@ def run(name, fork_v17_from_path, resume=False, stop_at=16000, **args):
                 if i % span == 0 and i - span >= 500:
                     net.monitor["epochs"].append(h[-1]["online"])
                     reason = collapse_reason(
-                        net.monitor["epochs"],
-                        net.monitor["base"],
-                        net.monitor.get("wide", False),
+                        net.monitor["epochs"], net.monitor["base"], False
                     )
                     if reason:
                         fail(reason)
 
-            if i in (500, 2000, 3000, 4000, 8000, 12000, 13000, 14000, total):
+            if i in (500, 2000, 4000, 8000, 12000, 14000, total):
                 snap()
             if i % 750 == 0 or i in (
                 500,
                 2000,
-                3000,
                 4000,
                 8000,
                 12000,
-                13000,
                 14000,
                 end,
             ):

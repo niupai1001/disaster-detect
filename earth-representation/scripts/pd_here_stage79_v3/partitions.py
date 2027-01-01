@@ -27,7 +27,7 @@ def cache(task, split):
     root = DEST / "partitions"
     from .data import V17
 
-    if DEST.name == "stage79_joint_v18":
+    if DEST.name == "stage79_joint_v19":
         path = V17 / "partitions" / f"{task}_{split}.pt"
         if path.parent != V17 / "partitions" or task not in {
             "hls",

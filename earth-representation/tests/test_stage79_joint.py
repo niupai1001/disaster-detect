@@ -344,7 +344,7 @@ def test_real_backbone_two_targets_gradients_and_export(tmp_path, monkeypatch):
     file = tmp_path / "step0.pt"
     ev.export_encoder(net.teacher, file, REFERENCES)
     enc, meta = ev.load_encoder(file, device="cpu")
-    assert meta["version"] == 18 and meta["step"] == 0
+    assert meta["version"] == 19 and meta["step"] == 0
     with torch.no_grad():
         torch.testing.assert_close(enc(other)[0][2], out[2])
 
@@ -425,7 +425,7 @@ def test_preflight_cannot_reuse_stale_or_failed_scores(monkeypatch):
     }
     save(folder / "scorecard.json", card)
     report = {
-        "version": 18,
+        "version": 19,
         "arch": "base",
         "entry_mode": "single",
         "passed": True,
@@ -820,7 +820,7 @@ def test_exclusion_and_h1_rows(monkeypatch):
     assert {r["dt_days"] for r in report["records"]} == {0, 1}
 
 
-@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
+@pytest.mark.parametrize("legacy", [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])
 def test_legacy_cannot_load(tmp_path, legacy):
     ck = tmp_path / "old.pt"
     torch.save(
@@ -1822,6 +1822,7 @@ def test_v18_gate_replay_and_fork():
 
     with pytest.raises(ValueError):
         runtime.fork_v17_from(ORIGIN.with_name("step_14000.pt"), None, None)
+    DEST = DEST.parent / "stage79_joint_v18"
     if not (DEST / "preflight.json").exists():
         pytest.skip("needs real v18 gate")
     evidence = read(DEST / "preflight.json")
@@ -1836,3 +1837,152 @@ def test_v18_gate_replay_and_fork():
             == evidence["arms"][arm]["grad_error"]
             == 0
         )
+
+
+def test_v19_support_geometry_and_legal():
+    from pd_here_stage79_v3.support19 import legal, support
+
+    a = view(pitch=10.0, n=224)
+    b = view(bands=radar(), pitch=10.0, n=224)
+    m = support(a, b)
+    assert m is not None and m["coarse"] == 3 and m["fine"] == 3
+    assert abs(m["neff"] - 49.0) < 1e-6 and abs(float(m["pi"].sum()) - 1.0) < 1e-6
+
+    # Multi-scale compatible (e.g. OLCI 300m x 40 vs SLSTR 1000m x 12 -> 12km footprint, >= 4 coarse cells).
+    olci = view(pitch=300.0, n=40)
+    slstr = view(bands=thermal(), pitch=1000.0, n=12)
+    ms = support(olci, slstr)
+    assert ms is not None and ms["neff"] >= 4.0 and ms["a_coarse"] is False
+    # Each fine token assigned exclusively to at most one coarse region.
+    assert len(np.unique(ms["col"])) == len(ms["col"])
+
+    # Insufficient footprint overlap (2.24km S2 vs 1000m SLSTR cannot form 4 independent 4km coarse cells).
+    assert support(a, slstr) is None
+
+    # Legality rules: cross-payload only, no same-sat Landsat, no sealed pairs.
+    s2 = dict(sensor_row("S2_MSI"), site_id="s1")
+    s2_late = dict(sensor_row("S2_MSI", "2023-07-12"), site_id="s1")
+    s1 = dict(sensor_row("S1_SAR"), site_id="s1")
+    l8_oli = dict(sensor_row("L8_OLI"), site_id="s1")
+    l8_tirs = dict(sensor_row("L8_TIRS"), site_id="s1")
+    assert legal(s2, s1) and legal(s1, s2)
+    assert not legal(s2, s2_late)  # no same-payload temporal
+    assert not legal(l8_oli, l8_tirs)  # no same-sat Landsat
+    assert not legal(s2, l8_tirs)  # sealed pair
+
+
+def test_v19_centered_shift_invariance_and_zero_sum_grad():
+    from pd_here_stage79_v3.model import sum_by
+    from pd_here_stage79_v3.xjepa import centered
+
+    idx = torch.tensor([0, 0, 0, 0, 1, 1, 1, 1, 1])
+    pi = torch.tensor([0.2, 0.3, 0.4, 0.1, 0.1, 0.2, 0.2, 0.25, 0.25])
+    pred = torch.randn(9, 16, requires_grad=True)
+    target = torch.randn(9, 16, requires_grad=True)
+    shift = torch.randn(2, 16)
+
+    l1, a1, z1 = centered(pred, target, pi, idx, 2)
+    l2, _, _ = centered(pred + shift[idx], target, pi, idx, 2)
+    torch.testing.assert_close(l1, l2, atol=1e-6, rtol=1e-6)
+    l1.sum().backward()
+    assert target.grad is None
+    grad_sum = sum_by(pred.grad, idx, 2)
+    torch.testing.assert_close(grad_sum, torch.zeros_like(grad_sum), atol=1e-6, rtol=1e-6)
+
+
+def test_v19_joint19_predictor_and_no_cross_y():
+    from pd_here_stage79_v3.xjepa import Joint19, make_pair, spatial_variance
+
+    net = Joint19(False, "phys", "base", "single").train()
+    assert net.cross_latent is None
+    opt = runtime.optim(net)
+    assert any(p is next(net.predictor.parameters()) for g in opt.param_groups if g["name"] == "heads" for p in g["params"])
+
+    s2_v = view(pitch=10.0, n=224)
+    s1_v = view(bands=radar(), pitch=10.0, n=224)
+    d = NS(
+        obs={
+            "a": dict(sensor_row("S2_MSI"), site_id="s1"),
+            "b": dict(sensor_row("S1_SAR"), site_id="s1"),
+        },
+        get=lambda k: s2_v if k == "a" else s1_v,
+        xjepa=True,
+    )
+    b = bundle(d, [("a", []), ("b", [])], REFERENCES, 7, "cpu", cross=True, pair_rows=[("a", "b"), ("b", "a")])
+    assert hasattr(b, "xpair") and b.cross is None
+
+    # Mode u (wc=0): no xjepa, no predictor grad.
+    net.zero_grad(set_to_none=True)
+    mu = net(b, 0.5, 0.0)
+    assert "xjepa" not in mu and not {"cross_y", "cross_f", "value_mean"}.intersection(mu)
+    mu["total"].backward()
+    assert all(p.grad is None for p in net.predictor.parameters())
+
+    # Mode j_xjepa (wc=0.5): xjepa active, zero cross_y, teacher independent of condition swap.
+    net.zero_grad(set_to_none=True)
+    diag = []
+    mj = net(b, 0.5, 0.5, diagnostic=diag)
+    assert {"single", "xjepa", "total"} <= set(mj)
+    assert not {"cross_y", "cross_f", "value_mean"}.intersection(mj)
+    svar = spatial_variance(diag, n=2)
+    assert svar["pred_spatial_var"] > 0 and svar["teacher_spatial_var"] > 0
+    mj["total"].backward()
+    assert any(p.grad is not None and p.grad.norm() > 0 for p in net.predictor.parameters())
+    assert all(p.grad is None for p in net.teacher.parameters())
+
+    with torch.no_grad():
+        d0, d1 = [], []
+        net.pair_loss(b.xpair, diagnostic=d0)
+        net.pair_loss(b.xpair, diagnostic=d1, swap=lambda t, rel: (t.roll(1, 0), rel.roll(1, 0)))
+        for (_, y0, _, _, a0, z0), (_, y1, _, _, a1, z1) in zip(d0, d1, strict=True):
+            assert torch.equal(y0, y1) and torch.equal(z0, z1)
+            assert float((a0 - a1).abs().max()) > 1e-4
+
+
+def test_v19_adjust19_four_layer_controller_and_weights():
+    assert runtime.weights(1000, "j_xjepa")[1] == 0.0
+    assert runtime.weights(1001, "j_xjepa")[1] > 0.0
+    assert abs(runtime.weights(1999, "j_xjepa")[1] - 0.5) < 1e-12
+    assert runtime.weights(5000, "u")[1] == 0.0
+
+    # Shallow-only active batch (L2=L3=0): controls on L0/L1 without collapsing or raising.
+    st = runtime.controller()
+    rec = runtime.adjust19(st, 2001, [1.0, 2.0, 2.0, 1.0, 1.0], [0.5, 0.2, 0.4, 0.0, 0.0], 0.5)
+    assert rec is not None and rec["active_layers"] == ["L0", "L1"]
+    assert 0.05 <= rec["next_weight"] <= 1.5
+
+    # Fast down-weight when peak active ratio exceeds cap=0.30.
+    st2 = runtime.controller()
+    st2["lambda_c"] = 1.0
+    rec2 = runtime.adjust19(st2, 2001, [1.0, 1.0, 1.0, 1.0, 1.0], [0.2, 0.1, 0.6, 0.1, 0.1], 1.0)
+    assert abs(rec2["next_weight"] - 0.5) < 1e-6  # 1.0 * (0.30 / 0.60)
+
+    # Upper bound 1.5 and decaying freeze.
+    st3 = runtime.controller()
+    st3["lambda_c"] = 1.45
+    rec3 = runtime.adjust19(st3, 2001, [1.0, 1.0, 1.0, 1.0, 1.0], [0.01, 0.01, 0.01, 0.01, 0.01], 1.0)
+    assert rec3["next_weight"] <= 1.5
+    assert runtime.adjust19(st3, 12001, [1.0]*5, [0.1]*5, 1.0, decaying=True) is None
+
+
+def test_v19_real_streams_and_support():
+    from pd_here_stage79_v3.data import DEST, Inputs, read
+    from pd_here_stage79_v3.geometry import protected
+    from pd_here_stage79_v3.sampling19 import Streams19
+    from pd_here_stage79_v3.support19 import legal
+
+    if not (DEST / "support19.json").exists():
+        pytest.skip("needs real v19 support")
+    d = Inputs()
+    grid = read(DEST / "availability.json")["grid"]
+    a, b = [Streams19(d, grid, True, 73) for _ in range(2)]
+    for i in range(60):
+        r1, r2 = a.pairs(i), b.pairs(i)
+        assert r1 == r2 and len(r1) == 20
+        assert len({d.obs[x]["site_id"] for x, _ in r1}) == 20
+        for x, y in r1:
+            ox, oy = d.obs[x], d.obs[y]
+            assert ox["payload"] != oy["payload"]
+            assert not protected(ox["payload"], oy["payload"])
+            assert legal(ox, oy)
+

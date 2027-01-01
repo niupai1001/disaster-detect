@@ -238,7 +238,7 @@ def census():
     save(
         DEST / "index.json",
         dict(
-            version=18,
+            version=19,
             eligible=m["eligible"],
             no_support=sorted(no_support),
             no_value=sorted(no_value),
@@ -249,7 +249,7 @@ def census():
     save(
         DEST / "census.json",
         {
-            "version": 18,
+            "version": 19,
             "platforms": platforms,
             "streams": streams,
             "full_source": True,

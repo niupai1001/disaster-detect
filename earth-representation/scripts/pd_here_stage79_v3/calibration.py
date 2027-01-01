@@ -19,7 +19,7 @@ HASH = {
 PAY = (
     "S2_MSI S1_SAR L8_OLI L9_OLI2 L8_TIRS SLSTR_LST OLCI_EFR VIIRS_LST CB4A_MUX".split()
 )
-CAL = DEST / "calibration_12k.pt"
+CAL = DEST.parent / "stage79_joint_v18" / "calibration_12k.pt"
 META = CAL.with_suffix(".json")
 
 
